@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from .embedder import Embedder
 from .store import Store
-from .text import WORD_RE, fold
+from .text import ends_in_cjk, fold, spell_out, split_query
 
 RRF_K = 60
 
@@ -38,10 +38,19 @@ def _fts_query(q: str, common: frozenset[str] = frozenset()) -> str:
     their IDF is close to 0, so they barely move the ranking, yet FTS5 has to score every
     row they match ("de" is in 87% of the chunks of a Spanish vault, and made long
     questions take 30-40 ms instead of 1-2 ms). If every word is common, they're all kept.
+    Words in Japanese go through `_cjk_query` instead.
     """
-    words = list({fold(w): w for w in WORD_RE.findall(q) if len(w) > 1}.values())
+    words = list({fold(w): w for w in split_query(q)[0] if len(w) > 1}.values())
     words = [w for w in words if fold(w) not in common] or words
     return " OR ".join(f'"{w}"*' for w in words)
+
+
+def _cjk_query(q: str) -> str:
+    """An FTS5 expression for the Japanese words of `q` ("" if none), for `chunks_cjk`.
+
+    That index holds one character per token, so each word is a phrase of its characters.
+    """
+    return " OR ".join(f'"{spell_out(w)}"' + ("" if ends_in_cjk(w) else "*") for w in split_query(q)[1])
 
 
 class Searcher:
@@ -59,8 +68,9 @@ class Searcher:
         ranks: dict[int, float] = {}
 
         fts_expr = _fts_query(query, self.store.common_terms())
-        if fts_expr:
-            for rank, (cid, _) in enumerate(self.store.fts_search(fts_expr, pool)):
+        cjk_expr = _cjk_query(query)
+        if fts_expr or cjk_expr:
+            for rank, (cid, _) in enumerate(self.store.fts_search(fts_expr, pool, cjk_expr)):
                 ranks[cid] = ranks.get(cid, 0.0) + 1.0 / (RRF_K + rank)
 
         if (embedder := self.embedder) is not None:

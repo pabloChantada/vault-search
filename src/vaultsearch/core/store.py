@@ -14,10 +14,10 @@ from pathlib import Path
 
 import sqlite_vec
 
-from .text import WORD_RE, fold
+from .text import WORD_RE, cjk_index_text, fold
 from .vectors import VectorIndex
 
-SCHEMA_VERSION = "2"  # 2: files.created
+SCHEMA_VERSION = "3"  # 2: files.created; 3: chunks_cjk
 
 # A term in more than this share of the chunks counts as common (see Store.common_terms)
 COMMON_TERM_SHARE = 0.2
@@ -109,7 +109,7 @@ class Store:
             wanted = {"schema": SCHEMA_VERSION, "model": model_id, "dim": str(self.dim)}
             if meta and any(meta.get(k) != v for k, v in wanted.items()):
                 # Embedding model or schema changed: rebuild from scratch
-                for t in ("vec_chunks", "chunks_fts", "chunks", "files"):
+                for t in ("vec_chunks", "chunks_cjk", "chunks_fts", "chunks", "files"):
                     self.db.execute(f"DROP TABLE IF EXISTS {t}")
             self.db.executescript(
                 f"""
@@ -133,6 +133,11 @@ class Store:
                 );
                 CREATE INDEX IF NOT EXISTS chunks_path ON chunks(path);
                 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+                    title, heading, text, tokenize='unicode61 remove_diacritics 2'
+                );
+                -- Only the words with Japanese, one character per token (see text.cjk_index_text).
+                -- Apart from chunks_fts so that they don't affect its scores or its vocabulary.
+                CREATE VIRTUAL TABLE IF NOT EXISTS chunks_cjk USING fts5(
                     title, heading, text, tokenize='unicode61 remove_diacritics 2'
                 );
                 CREATE VIRTUAL TABLE IF NOT EXISTS vec_chunks USING vec0(
@@ -185,28 +190,34 @@ class Store:
         # Refresh the title in FTS for kept chunks (the note may have been renamed)
         for cid in keep:
             r = self.db.execute("SELECT heading, text FROM chunks WHERE id=?", (cid,)).fetchone()
-            self.db.execute("DELETE FROM chunks_fts WHERE rowid=?", (cid,))
-            self.db.execute(
-                "INSERT INTO chunks_fts(rowid, title, heading, text) VALUES (?,?,?,?)",
-                (cid, title, r["heading"], r["text"]),
-            )
+            self._delete_keywords(cid)
+            self._add_keywords(cid, title, r["heading"], r["text"])
         for ordinal, heading, text, chash, emb in rec.new:
             cur = self.db.execute(
                 "INSERT INTO chunks(path, ordinal, heading, text, hash) VALUES (?,?,?,?,?)",
                 (path, ordinal, heading, text, chash),
             )
             cid = cur.lastrowid
-            self.db.execute(
-                "INSERT INTO chunks_fts(rowid, title, heading, text) VALUES (?,?,?,?)",
-                (cid, title, heading, text),
-            )
+            self._add_keywords(cid, title, heading, text)
             self.db.execute("INSERT INTO vec_chunks(rowid, embedding) VALUES (?, ?)", (cid, _pack(emb)))
             if self._vectors is not None:
                 self._vectors.add(cid, emb)
 
+    def _add_keywords(self, cid: int, title: str, heading: str, text: str) -> None:
+        self.db.execute(
+            "INSERT INTO chunks_fts(rowid, title, heading, text) VALUES (?,?,?,?)", (cid, title, heading, text)
+        )
+        cjk = [cjk_index_text(s) for s in (title, heading, text)]
+        if any(cjk):
+            self.db.execute("INSERT INTO chunks_cjk(rowid, title, heading, text) VALUES (?,?,?,?)", (cid, *cjk))
+
+    def _delete_keywords(self, cid: int) -> None:
+        self.db.execute("DELETE FROM chunks_fts WHERE rowid=?", (cid,))
+        self.db.execute("DELETE FROM chunks_cjk WHERE rowid=?", (cid,))
+
     def _delete_chunk(self, cid: int) -> None:
         self.db.execute("DELETE FROM chunks WHERE id=?", (cid,))
-        self.db.execute("DELETE FROM chunks_fts WHERE rowid=?", (cid,))
+        self._delete_keywords(cid)
         self.db.execute("DELETE FROM vec_chunks WHERE rowid=?", (cid,))
         if self._vectors is not None:
             self._vectors.remove(cid)
@@ -229,18 +240,29 @@ class Store:
             return True
 
     # ---------- search ----------
-    def fts_search(self, match_expr: str, k: int) -> list[tuple[int, float]]:
+    def fts_search(self, match_expr: str, k: int, cjk_expr: str = "") -> list[tuple[int, float]]:
+        """The k best chunks as (chunk id, BM25 score), best (lowest) first.
+
+        `match_expr` runs on the words and `cjk_expr` on the Japanese ones; either can be empty.
+        A chunk found by both gets the sum, which is how FTS5 scores an OR.
+        """
+        scores: dict[int, float] = {}
         with self.lock:
-            try:
-                rows = self.db.execute(
-                    # bm25 weights: title 3, heading 2, body 1
-                    "SELECT rowid, bm25(chunks_fts, 3.0, 2.0, 1.0) AS s FROM chunks_fts "
-                    "WHERE chunks_fts MATCH ? ORDER BY s LIMIT ?",
-                    (match_expr, k),
-                ).fetchall()
-            except sqlite3.OperationalError:
-                return []
-            return [(r["rowid"], r["s"]) for r in rows]
+            for table, expr in (("chunks_fts", match_expr), ("chunks_cjk", cjk_expr)):
+                if not expr:
+                    continue
+                try:
+                    rows = self.db.execute(
+                        # bm25 weights: title 3, heading 2, body 1
+                        f"SELECT rowid, bm25({table}, 3.0, 2.0, 1.0) AS s FROM {table} "
+                        f"WHERE {table} MATCH ? ORDER BY s LIMIT ?",
+                        (expr, k),
+                    ).fetchall()
+                except sqlite3.OperationalError:
+                    continue
+                for r in rows:
+                    scores[r["rowid"]] = scores.get(r["rowid"], 0.0) + r["s"]
+        return sorted(scores.items(), key=lambda item: item[1])[:k]
 
     def vec_search(self, emb: list[float], k: int) -> list[tuple[int, float]]:
         """The k chunks nearest to `emb` as (chunk id, cosine distance), nearest first."""
