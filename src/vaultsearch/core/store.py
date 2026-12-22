@@ -24,6 +24,9 @@ SCHEMA_VERSION = "3"  # 2: files.created; 3: chunks_cjk
 COMMON_TERM_SHARE = 0.2
 # Below this many chunks every search is fast anyway, and shares are too noisy to judge by
 COMMON_TERM_MIN_CHUNKS = 200
+# When another process has added more than this share of the chunks, reading every vector again
+# is faster than fetching the new ones one by one
+RELOAD_SHARE = 0.25
 # Longer "words" are mostly runs of Japanese text (no spaces to split on): no use as suggestions
 SUGGEST_MAX_CHARS = 24
 
@@ -94,6 +97,7 @@ class Store:
         # In-memory copy of vec_chunks for fast KNN, loaded on the first search and kept
         # in step with every write after that (see vectors.py)
         self._vectors: VectorIndex | None = None
+        self._vectors_version = 0  # the data version they were last checked against
         self._common: tuple[int, frozenset[str]] | None = None  # (chunk count, terms)
         self._in_write = False  # inside _writing (guarded by the lock)
         self._links: tuple[int, LinkGraph] | None = None  # (data version, graph), see link_graph
@@ -108,6 +112,9 @@ class Store:
 
         Nested calls (`rename_file` calls `delete_file`) join the outer transaction: leaving
         an inner `with self.db` would commit it halfway.
+
+        IMMEDIATE takes SQLite's write lock at the start, so what a write reads can't be changed
+        by another process before it commits. If another one is writing, this waits (up to 5 s).
         """
         with self.lock:
             if self._in_write:
@@ -116,6 +123,7 @@ class Store:
                 finally:
                     self._links = None
                 return
+            self.db.execute("BEGIN IMMEDIATE")
             self._in_write = True
             try:
                 with self.db:
@@ -214,13 +222,17 @@ class Store:
         with self.lock:
             return {r["hash"]: r["id"] for r in self.db.execute("SELECT id, hash FROM chunks WHERE path=?", (path,))}
 
-    def write_notes(self, records: list[NoteRecord]) -> None:
-        """Write several notes in a single transaction (one commit instead of one per note)."""
-        with self._writing():
-            for rec in records:
-                self._write_note(rec)
+    def write_notes(self, records: list[NoteRecord]) -> list[str]:
+        """Write several notes in a single transaction (one commit instead of one per note).
 
-    def _write_note(self, rec: NoteRecord) -> None:
+        Returns the notes to index again: another process deleted some of the chunks they were
+        going to keep after the record was made. They are stored as out of date.
+        """
+        with self._writing():
+            return [rec.path for rec in records if not self._write_note(rec)]
+
+    def _write_note(self, rec: NoteRecord) -> bool:
+        """False if some of the chunks to keep are gone (see `write_notes`)."""
         path, title, keep = rec.path, rec.title, rec.keep
         self.db.execute(
             """INSERT INTO files(path, mtime, size, hash, title, tags, links, created) VALUES (?,?,?,?,?,?,?,?)
@@ -234,11 +246,15 @@ class Store:
                 self._delete_chunk(cid)
         # The note may have been renamed: that changes the title in FTS, and the heading (and so
         # the hash) of the text above the first heading
+        complete = True
         for cid, (ordinal, heading, text, chash) in keep.items():
-            self.db.execute(
+            updated = self.db.execute(
                 "UPDATE chunks SET ordinal=?, heading=?, text=?, hash=? WHERE id=?",
                 (ordinal, heading, text, chash, cid),
             )
+            if not updated.rowcount:
+                complete = False
+                continue
             self._delete_keywords(cid)
             self._add_keywords(cid, title, heading, text)
         for ordinal, heading, text, chash, emb in rec.new:
@@ -251,6 +267,9 @@ class Store:
             self.db.execute("INSERT INTO vec_chunks(rowid, embedding) VALUES (?, ?)", (cid, _pack(emb)))
             if self._vectors is not None:
                 self._vectors.add(cid, emb)
+        if not complete:
+            self.db.execute("UPDATE files SET mtime=0, hash='' WHERE path=?", (path,))
+        return complete
 
     def _add_keywords(self, cid: int, title: str, heading: str, text: str) -> None:
         self.db.execute(
@@ -329,9 +348,38 @@ class Store:
         """The k chunks nearest to `emb` as (chunk id, cosine distance), nearest first.
         `only` limits the search to those chunk ids."""
         with self.lock:
-            if self._vectors is None:
-                self._vectors = self._load_vectors()
-            return self._vectors.search(emb, k, only)
+            return self._current_vectors().search(emb, k, only)
+
+    def _data_version(self) -> int:
+        """Changes when another connection (the TUI's, the MCP server's) commits to the index, and
+        never because of this one. Reading it takes a few microseconds."""
+        return self.db.execute("PRAGMA data_version").fetchone()[0]
+
+    def _current_vectors(self) -> VectorIndex:
+        """The in-memory vectors, loaded if needed and in step with what others have written."""
+        version = self._data_version()  # before reading: a later commit then shows as another version
+        if self._vectors is None:
+            self._vectors = self._load_vectors()
+        elif version != self._vectors_version:
+            self._refresh_vectors()
+        self._vectors_version = version
+        return self._vectors
+
+    def _refresh_vectors(self) -> None:
+        """Apply the chunks that another process added and removed. Comparing ids is enough: they
+        are never reused (AUTOINCREMENT), and a chunk's embedding never changes."""
+        stored = set(json.loads(self.db.execute("SELECT json_group_array(id) FROM chunks").fetchone()[0]))
+        known = self._vectors.ids()
+        added = stored - known
+        if len(added) > RELOAD_SHARE * len(stored):
+            self._vectors = self._load_vectors()
+            return
+        for cid in known - stored:
+            self._vectors.remove(cid)
+        for cid in added:
+            row = self.db.execute("SELECT embedding FROM vec_chunks WHERE rowid=?", (cid,)).fetchone()
+            if row is not None:  # None: deleted since the ids were read
+                self._vectors.add(cid, struct.unpack(f"{self.dim}f", row["embedding"]))
 
     def _load_vectors(self) -> VectorIndex:
         rows = self.db.execute("SELECT rowid, embedding FROM vec_chunks")
@@ -408,8 +456,7 @@ class Store:
     def warm(self) -> None:
         """Load what searches keep in memory now (~100 ms), so the first search doesn't pay for it."""
         with self.lock:
-            if self._vectors is None:
-                self._vectors = self._load_vectors()
+            self._current_vectors()
         self.common_terms()
 
     def chunks_by_ids(self, ids: list[int]) -> dict[int, sqlite3.Row]:
@@ -443,8 +490,7 @@ class Store:
     def link_graph(self) -> LinkGraph:
         """Which notes link to which, kept in memory until a note is written, renamed or deleted."""
         with self.lock:
-            # Changes when another process (the TUI, the MCP server) has written to the index
-            version = self.db.execute("PRAGMA data_version").fetchone()[0]
+            version = self._data_version()
             if self._links is None or self._links[0] != version:
                 rows = self.db.execute("SELECT path, links FROM files")
                 self._links = (version, LinkGraph((r["path"], json.loads(r["links"])) for r in rows))

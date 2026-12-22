@@ -124,9 +124,11 @@ class Indexer:
         embs = iter(self.embedder.embed(texts) if texts else [])
         for p in batch:
             p.record.new = [(c.ordinal, c.heading, c.text, c.hash, next(embs)) for c in p.to_embed]
-        self.store.write_notes([p.record for p in batch])
+        outdated = self.store.write_notes([p.record for p in batch])
         for p in batch:
             log.info("Indexed %s (%d new chunks, %d reused)", p.record.path, len(p.record.new), len(p.record.keep))
+        for rel in outdated:  # another process wrote the same note in the meantime
+            self.index_file(self.cfg.vault / rel)
 
     def remove_file(self, abs_path: Path | str) -> None:
         rel = self.rel(abs_path)

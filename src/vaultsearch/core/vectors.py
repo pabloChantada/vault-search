@@ -54,6 +54,9 @@ class VectorIndex:
     def __contains__(self, cid: int) -> bool:
         return cid in self._row
 
+    def ids(self) -> set[int]:
+        return set(self._row)
+
     def add(self, cid: int, emb: Iterable[float]) -> None:
         if cid in self._row:
             self.remove(cid)
