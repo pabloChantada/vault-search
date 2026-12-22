@@ -15,6 +15,7 @@ from pathlib import Path
 
 import sqlite_vec
 
+from .links import LinkGraph
 from .text import WORD_RE, cjk_index_text, fold
 from .vectors import VectorIndex
 
@@ -96,20 +97,25 @@ class Store:
         self._vectors: VectorIndex | None = None
         self._common: tuple[int, frozenset[str]] | None = None  # (chunk count, terms)
         self._in_write = False  # inside _writing (guarded by the lock)
+        self._links: tuple[int, LinkGraph] | None = None  # (data version, graph), see link_graph
         self._surface: dict[str, str] = {}  # indexed term -> the word as written ("arbol" -> "árbol")
         self._init_schema(model_id)
 
     @contextmanager
     def _writing(self) -> Iterator[None]:
         """A write transaction. Writes update the in-memory vectors as they go, so if the
-        transaction rolls back, drop that copy and let the next search reload it.
+        transaction rolls back, drop that copy and let the next search reload it. The link graph
+        is dropped either way: one note can change where the links of others go.
 
         Nested calls (`rename_file` calls `delete_file`) join the outer transaction: leaving
         an inner `with self.db` would commit it halfway.
         """
         with self.lock:
             if self._in_write:
-                yield
+                try:
+                    yield
+                finally:
+                    self._links = None
                 return
             self._in_write = True
             try:
@@ -120,6 +126,7 @@ class Store:
                 raise
             finally:
                 self._in_write = False
+                self._links = None
 
     @staticmethod
     def existing_dim(db_path: Path, model_id: str) -> int | None:
@@ -434,12 +441,19 @@ class Store:
                 (*params, limit),
             ).fetchall()
 
-    def backlinks(self, title: str) -> list[str]:
+    def link_graph(self) -> LinkGraph:
+        """Which notes link to which, kept in memory until a note is written, renamed or deleted."""
         with self.lock:
-            rows = self.db.execute(
-                "SELECT f.path FROM files f, json_each(f.links) j WHERE j.value = ? COLLATE NOCASE", (title,)
-            ).fetchall()
-            return [r["path"] for r in rows]
+            # Changes when another process (the TUI, the MCP server) has written to the index
+            version = self.db.execute("PRAGMA data_version").fetchone()[0]
+            if self._links is None or self._links[0] != version:
+                rows = self.db.execute("SELECT path, links FROM files")
+                self._links = (version, LinkGraph((r["path"], json.loads(r["links"])) for r in rows))
+            return self._links[1]
+
+    def backlinks(self, path: str) -> list[str]:
+        """The notes that link to the one at `path`, sorted."""
+        return self.link_graph().backlinks(path)
 
     def notes(self) -> list[sqlite3.Row]:
         """Every note's metadata, ordered by path."""

@@ -76,7 +76,7 @@ def build_server(cfg: Config) -> FastMCP:
         if not p.is_file():
             return json.dumps({"error": f"Note not found: {path}"}, ensure_ascii=False)
         text = p.read_text(encoding="utf-8", errors="replace")
-        note = {"path": path, "content": text, "backlinks": engine.store.backlinks(p.stem)}
+        note = {"path": path, "content": text, "backlinks": engine.store.backlinks(p.relative_to(cfg.vault).as_posix())}
         return json.dumps(note, ensure_ascii=False)
 
     @mcp.tool()

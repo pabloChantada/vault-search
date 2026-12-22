@@ -4,7 +4,7 @@ def test_index_and_search(engine):
     assert engine.searcher.search("recruiter offer")[0].path == "Journal/2026-11-17.md"
     assert engine.searcher.search("rain", folder="Japanese")[0].heading == "Kanji > N4"
     assert engine.searcher.search("kanji", tag="work")[0].path.startswith("Journal")
-    assert engine.store.backlinks("Kanji") == ["Journal/2026-11-17.md"]
+    assert engine.store.backlinks("Japanese/Kanji.md") == ["Journal/2026-11-17.md"]
 
 
 def test_editing_a_note_reuses_unchanged_chunks(engine, vault):
