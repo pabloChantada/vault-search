@@ -12,6 +12,7 @@ from rich.table import Table
 from rich.text import Text
 
 from ..core import Config, Engine
+from ..core.errors import IndexReplacedError
 from ..core.text import query_words, snippet
 from ..theme import ACCENT, DELETED, DIM, NEW, PATH
 
@@ -172,6 +173,10 @@ def cmd_watch(cfg: Config) -> None:
     try:
         while True:
             time.sleep(1)
+            # Both have already been logged. Running on without watching would look like it works
+            if isinstance(engine.error, IndexReplacedError) or (engine.watcher and engine.watcher.error):
+                engine.stop()
+                raise SystemExit(1)
     except KeyboardInterrupt:
         engine.stop()
 

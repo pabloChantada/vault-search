@@ -82,19 +82,24 @@ def main(argv: list[str] | None = None) -> None:
 
         serve(cfg)
     else:
+        from ..core.errors import IndexReplacedError
         from . import commands
 
-        if cmd == "index":
-            commands.cmd_index(cfg)
-        elif cmd == "status":
-            commands.cmd_status(cfg)
-        elif cmd == "search":
-            commands.cmd_search(cfg, args.query, args.limit, args.folder, args.tag, sync=not args.no_sync,
-                                since=args.since, until=args.until)
-        elif cmd == "watch":
-            commands.cmd_watch(cfg)
-        elif cmd == "map":
-            commands.cmd_map(cfg, args.out, args.method, sync=not args.no_sync, open_browser=args.open)
+        try:
+            if cmd == "index":
+                commands.cmd_index(cfg)
+            elif cmd == "status":
+                commands.cmd_status(cfg)
+            elif cmd == "search":
+                commands.cmd_search(cfg, args.query, args.limit, args.folder, args.tag, sync=not args.no_sync,
+                                    since=args.since, until=args.until)
+            elif cmd == "watch":
+                commands.cmd_watch(cfg)
+            elif cmd == "map":
+                commands.cmd_map(cfg, args.out, args.method, sync=not args.no_sync, open_browser=args.open)
+        except IndexReplacedError as e:  # while the prompt was open, or in the middle of a sync
+            commands.err.print(str(e), style="red")
+            raise SystemExit(1) from None
 
 
 if __name__ == "__main__":

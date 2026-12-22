@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import threading
 import time
 
 import pytest
@@ -101,17 +102,64 @@ def test_the_watcher_says_it_once_and_stops(running, cfg, vault, monkeypatch, ca
     assert len(said) == 1 and "estart" in said[0].getMessage() and said[0].exc_info is None
 
 
-def test_mcp_answers_with_the_reason(running, cfg, monkeypatch):
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [("search_vault", {"query": "kanji"}), ("list_notes", {}), ("read_note", {"path": "Japanese/Kanji.md"})],
+)
+def test_mcp_answers_with_the_reason(running, cfg, monkeypatch, tool, args):
     from vaultsearch.mcp_server import server
 
     monkeypatch.setattr(server, "Engine", lambda cfg: running)
     monkeypatch.setattr(running, "start", lambda **kw: None)
     mcp = server.build_server(cfg)
+
+    def call():
+        result = asyncio.run(mcp.call_tool(tool, args))
+        while not hasattr(result, "text"):  # the shape depends on the mcp version
+            result = result.content if hasattr(result, "content") else result[0]
+        return json.loads(result.text)
+
+    assert "error" not in call()
     rebuild(cfg, monkeypatch, "model")
-    result = asyncio.run(mcp.call_tool("search_vault", {"query": "kanji"}))
-    while not hasattr(result, "text"):  # the shape depends on the mcp version
-        result = result.content if hasattr(result, "content") else result[0]
-    assert "estart" in json.loads(result.text)["error"]
+    assert "estart" in call()["error"]
+
+
+def test_the_search_prompt_ends_with_the_reason_and_no_traceback(cfg, monkeypatch, capsys):
+    from vaultsearch.cli import commands, main
+
+    monkeypatch.setattr(Config, "from_env", lambda *a: cfg)
+
+    def typed(_prompt):
+        rebuild(cfg, monkeypatch, "model")
+        return "kanji"
+
+    monkeypatch.setattr(commands.console, "input", typed)
+    with pytest.raises(SystemExit) as e:
+        main.main(["search"])
+    assert e.value.code == 1
+    err = " ".join(capsys.readouterr().err.split())
+    assert "Restart this one" in err and "Traceback" not in err
+
+
+def test_watch_exits_when_it_can_no_longer_watch(cfg, vault, monkeypatch):
+    from vaultsearch.cli import commands
+
+    codes = []
+
+    def watch():
+        try:
+            commands.cmd_watch(cfg)
+        except SystemExit as e:
+            codes.append(e.code)
+
+    t = threading.Thread(target=watch, daemon=True)
+    t.start()
+    time.sleep(1.5)
+    assert t.is_alive()
+    rebuild(cfg, monkeypatch, "model")
+    (vault / "new.md").write_text("una cosa\n", encoding="utf-8")
+    t.join(8)
+    assert codes == [1]
 
 
 def test_the_tui_shows_the_reason_and_stays_open(cfg, monkeypatch):

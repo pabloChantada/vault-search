@@ -131,7 +131,7 @@ class Store:
             self._in_write = True
             try:
                 with self.db:
-                    self._check_not_replaced()
+                    self.check_not_replaced()
                     yield
             except BaseException:
                 self._vectors = None
@@ -143,9 +143,11 @@ class Store:
     def _read_meta(self) -> dict[str, str]:
         return {r["key"]: r["value"] for r in self.db.execute("SELECT key, value FROM meta")}
 
-    def _check_not_replaced(self) -> None:
-        if self._read_meta() != self._meta:
-            raise IndexReplacedError
+    def check_not_replaced(self) -> None:
+        """IndexReplacedError if another process has rebuilt the index since this one opened it."""
+        with self.lock:
+            if self._read_meta() != self._meta:
+                raise IndexReplacedError
 
     @staticmethod
     def existing_dim(db_path: Path, model_id: str) -> int | None:
@@ -216,7 +218,7 @@ class Store:
             )
             # Tells this build of the index from a later one, even with the same settings
             self.db.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('build', ?)", (uuid.uuid4().hex,))
-            self._meta = self._read_meta()  # see _check_not_replaced
+            self._meta = self._read_meta()  # see check_not_replaced
 
     # ---------- files ----------
     def file_state(self) -> dict[str, tuple[float, int, str]]:
@@ -376,7 +378,7 @@ class Store:
         IndexReplacedError if another process has rebuilt the index: its chunk ids start again."""
         version = self._data_version()  # before reading: a later commit then shows as another version
         if self._vectors is None or version != self._vectors_version:
-            self._check_not_replaced()
+            self.check_not_replaced()
         if self._vectors is None:
             self._vectors = self._load_vectors()
         elif version != self._vectors_version:

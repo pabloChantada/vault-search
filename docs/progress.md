@@ -7,11 +7,11 @@
 
 | Milestone | What | Status |
 |---|---|---|
-| B1 | Exact keyword search for Japanese, including 1-2 kanji words | Done, not merged; the owner has to try it |
-| B2 | Refresh title and `created` when a note is renamed without edits | Done, not merged; the owner has to try it |
-| B3 | Date filters in the CLI, TUI and MCP server | Done and reviewed, not merged; the owner has to try it |
-| B4a | Relevance evaluation (`scripts/eval_search.py`) | Done and reviewed, not merged; needs about 40 queries labelled by the owner |
-| B4b | A ranking boost from `[[links]]` | Built and **off by default**; not merged or independently reviewed. Whether it helps is unknown until there are labelled queries |
+| B1 | Exact keyword search for Japanese, including 1-2 kanji words | Done and reviewed; pending the owner's test on Windows |
+| B2 | Refresh title and `created` when a note is renamed without edits | Done and reviewed; pending the owner's test on Windows |
+| B3 | Date filters in the CLI, TUI and MCP server | Done and reviewed; pending the owner's test on Windows |
+| B4a | Relevance evaluation (`scripts/eval_search.py`) | Done and reviewed; pending the owner's test on Windows and about 40 queries labelled by the owner |
+| B4b | A ranking boost from `[[links]]` | Implemented and reviewed, but **off by default**. Whether it helps is unknown until there are labelled queries |
 | — | Cross-encoder reranker | Postponed: ~250 ms per search (estimate) against ~6 ms today |
 
 ## Implemented changes
@@ -29,6 +29,7 @@ One row per change, added when its milestone closes. "Tests" holds the real resu
 | 2026-12-22 | B4b | A link graph, backlinks built on it, and an optional link boost | Backlinks missed links with a folder, and mixed up notes with the same name. A delete inside a rename could not be rolled back | Backlinks understand folders, and count only the note a link resolves to. The boost is off by default, and without it results are identical | Same run as above. Not run: real model, real vault, Windows | The comparison below | `8bc9063`, `6b8550f`, `8231064` |
 | 2026-12-22 | Shared index | The app and the MCP server follow each other's edits | Only the one that indexed an edit found it by meaning; the other needed a restart. If both wrote a note at once, a paragraph could go missing from the index until the next edit. Older than B1 | Each search applies what the other changed (~2 ms after an edit) | 238 passed, 1 skipped (needs the real model); also checked with two real processes on Linux. Not run: real model, real vault, Windows | With the app and Claude Desktop both open, edit a note and search for its new text, by meaning, in both | `bc0c514` |
 | 2026-12-22 | Final review | Four fixes | An outdated process went on writing to, or searching, an index rebuilt under it. A note renamed at the same time by the other process could keep old text. Links in tables (`[[Kanji\\|k]]`), relative links (`[[../K]]`) and accents encoded another way (NFD) didn't resolve | It stops and asks to be restarted. The chunk stays with the renamed note. Those links resolve, also in indexes already built | 253 passed, 1 skipped (needs the real model); every fix had a failing test first. Not run: real model, real vault, Windows, iCloud | The update steps below; a link inside a table | `dae5cd5`, `5be10f0`, `42f8e1b`, `3e5ae31` |
+| 2026-12-22 | Outdated-index message | Three small fixes | After another process rebuilt the index, an open `vaultsearch search` ended in a traceback, `vaultsearch watch` stayed open without watching, and the MCP tools `list_notes` and `read_note` could answer with part of the notes | The first two print the reason and exit with code 1. The MCP tools answer with the same error as `search_vault`. The TUI and the MCP server stay open, as before | 257 passed, 1 skipped (needs the real model); four new tests failed first. Not run: real model, real vault, Windows, iCloud | Nothing special: it only shows if two versions share an index | this commit |
 
 ## Before updating from `main`
 

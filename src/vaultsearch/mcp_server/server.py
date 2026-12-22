@@ -35,6 +35,15 @@ def build_server(cfg: Config) -> FastMCP:
             raise ValueError("Path is outside the vault")
         return p
 
+    def _outdated() -> str | None:
+        """The error to answer with if the index was rebuilt under this server. Asked after
+        reading, so that a rebuild in the middle doesn't pass for a short answer."""
+        try:
+            engine.store.check_not_replaced()
+        except IndexReplacedError as e:
+            return json.dumps({"error": str(e)}, ensure_ascii=False)
+        return None
+
     @mcp.tool()
     def search_vault(
         query: str,
@@ -77,7 +86,10 @@ def build_server(cfg: Config) -> FastMCP:
         if not p.is_file():
             return json.dumps({"error": f"Note not found: {path}"}, ensure_ascii=False)
         text = p.read_text(encoding="utf-8", errors="replace")
-        note = {"path": path, "content": text, "backlinks": engine.store.backlinks(p.relative_to(cfg.vault).as_posix())}
+        backlinks = engine.store.backlinks(p.relative_to(cfg.vault).as_posix())
+        if error := _outdated():
+            return error
+        note = {"path": path, "content": text, "backlinks": backlinks}
         return json.dumps(note, ensure_ascii=False)
 
     @mcp.tool()
@@ -100,6 +112,8 @@ def build_server(cfg: Config) -> FastMCP:
         except ValueError as e:
             return json.dumps({"error": str(e)}, ensure_ascii=False)
         rows = engine.store.list_files(folder, max(1, min(limit, 200)), since=start, until=end)
+        if error := _outdated():
+            return error
         return json.dumps(
             [
                 {

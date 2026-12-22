@@ -47,6 +47,7 @@ class VaultWatcher:
         self._full_sync = threading.Event()
         self._lock = threading.Lock()
         self._stop = threading.Event()
+        self.error: IndexReplacedError | None = None  # why it stopped by itself, if it did
         self._observer = Observer()
 
     def enqueue(self, path: str, action: str) -> None:
@@ -100,6 +101,7 @@ class VaultWatcher:
                         log.info("Rescan: %s", c)
             except IndexReplacedError as e:  # it won't get better: say so once, and stop
                 log.error("%s", e)
+                self.error = e
                 self.stop()
             except Exception:  # never let the worker thread die
                 log.exception("Watcher error")
