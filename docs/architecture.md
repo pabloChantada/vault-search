@@ -70,6 +70,12 @@ A query runs two searches and merges their rankings.
 - The matrix is loaded once when the engine opens. Every `Store` write then updates it in place: adds are O(1), and a removal moves the last row into the gap. If a transaction rolls back, the matrix is dropped and reloaded on the next search.
 - An approximate index (IVF, HNSW) would only pay off at around 100k chunks.
 
+**Filters.** Folder, tag and date filters pick the allowed chunks first (`Store.chunk_ids`), and both keyword tables and the KNN rank only among those. Filtering the ranked results instead would lose any match outranked by enough notes outside the filter. Without filters, none of this runs.
+
+- A note's date is its last edit (the file's modification time), whoever made it; `created` is only used by the map. `core/dates.py` turns what the user writes into whole days in local time, both ends included.
+- Searches with text keep the order of relevance. Listings (`/recent`, `list_notes`) show the last edited first.
+- Folder names match whatever their case, in searches and in listings.
+
 **Fusion.** Reciprocal Rank Fusion (k = 60) merges the two rankings without any score tuning. At most 2 chunks per note are kept, so results stay varied.
 
 Embeddings find notes by meaning ("how was I studying" finds "review routine") but are bad at names and exact terms. BM25 is the opposite, which is why both are used.

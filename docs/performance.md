@@ -56,6 +56,23 @@ Median of 5 runs, 30 repeats per query:
 - **Japanese searches cost about 1 ms more**, because they now find chunks to score. Before, they found almost none.
 - **Indexing:** SQLite writes went from 0.38 to 0.55 s for the whole vault (median of 7 builds), and the file grew by 4.5%. Embedding with the real model takes far longer than either.
 
+### Filtered searches
+
+> Container numbers, as above: same kind of synthetic vault, 13 queries × 30 runs, 30 results, median of 5 runs. The `hash` embedder is almost free, so a real search adds the time to embed the query.
+
+| filter (p50 / p95, ms) | keeps | filter after ranking | filter before ranking |
+| --- | --: | --: | --: |
+| none | 100% | 2.8 / 8.7 | 2.7 / 8.8 |
+| a folder | 8% | 3.1 / 8.6 | 2.8 / 7.7 |
+| a tag | 20% | 3.7 / 10.4 | 3.2 / 7.9 |
+| a month | 7% | — | 2.6 / 7.7 |
+| a whole year back | 85% | — | 7.5 / 15.4 |
+
+- **The usual filters cost nothing**: ranking fewer notes makes up for looking up which ones pass. They also find more: with a folder, 30 results per query instead of 20.
+- **A filter that keeps most of the vault adds ~5 ms**, because FTS5 checks each match against thousands of allowed ids.
+
+To measure your own vault, pass `--folder`, `--tag`, `--since` or `--until` to `bench_search.py`.
+
 ## Startup
 
 Measured from launch, with the model already downloaded:

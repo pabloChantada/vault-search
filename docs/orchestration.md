@@ -6,18 +6,21 @@
 
 | Role | What it does | Edits code |
 |---|---|---|
-| **Senior** | Splits a milestone into tasks, assigns them, reviews each result and reports | Only to integrate |
+| **Main session** | Talks to the owner, launches the senior and the independent reviewers, and passes findings between them | No |
+| **Senior** | Delivers a milestone: splits it into tasks, does or assigns them, checks each result and reports | Yes |
 | **Analyst** | Investigates, compares options and proposes a design | No |
 | **Implementer** | Writes the failing test first, then the code | Yes |
 | **Reviewer** | Looks for bugs in a change it did not write | No |
 | **Verifier** | Runs tests and benchmarks and reports the results as they are | No |
+
+Agents launched by the main session can't launch others here. The senior therefore also implements and verifies, and **the main session launches the reviewer**, which works in its own clone and hasn't written any of the change. The senior's own review doesn't replace it: in B1, the independent one found two ranking regressions that the senior had missed.
 
 ## Milestone flow
 
 1. The senior reads `CLAUDE.md`, `architecture.md` and `progress.md`.
 2. The analyst proposes a plan. **The owner approves it before any implementation.**
 3. The implementer works on a branch, never on `main`.
-4. The reviewer and verifier check the change. If something fails, go back to step 3.
+4. The main session launches the reviewer, and the verifier if there is one, and sends the findings to the senior. If something fails, go back to step 3.
 5. The senior updates `progress.md` and sends the owner the table of changes.
 6. The owner tries it on the real vault before it is merged.
 
