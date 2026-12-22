@@ -34,7 +34,7 @@ Every time you save a note in Obsidian, the status line flashes it being re-inde
 
 ![slash commands](docs/images/tui-commands.svg)
 
-`/recent` lists what you touched lately. `/folder Japanese`, `/tag journal` or `/date 2026-11` narrows every search, and `/recent` too, until you turn it off (`/date off`). A date is about the note's last edit, whoever made it: a day (`2026-11-17`), a month, a year, `today`, `yesterday`, the last days or weeks (`7d`, `2w`), or a range (`2026-11-01 2026-11-15`).
+`/recent` lists what you touched lately. `/folder Japanese`, `/tag journal` or `/date 2026-11` narrows every search, and `/recent` too, until you turn it off (`/date off`). A date is about the note's last edit, whoever made it: a day (`2026-11-17`), a month, a year, `today`, `yesterday`, the last days or weeks (`7d`, `2w`), or a range (`2026-11-01 2026-11-15`, or open: `2026-11-01..`).
 
 ![recently modified notes](docs/images/tui-recent.svg)
 
@@ -157,6 +157,7 @@ While Claude Desktop is open, the server keeps watching your vault, just like th
 | `VAULTSEARCH_EMBED_BATCH` | `8` | texts per ONNX run |
 | `VAULTSEARCH_EMBED_THREADS` | onnxruntime default (physical cores) | ONNX threads; set it lower to leave CPU free while indexing |
 | `VAULTSEARCH_INDEX_BATCH` | `256` | new chunks gathered across notes before embedding and writing them |
+| `VAULTSEARCH_LINK_BOOST` | off | `1` ranks notes linked to the best results a bit higher. Experimental: whether it gives better results hasn't been measured yet |
 
 ## Development
 
@@ -179,5 +180,5 @@ The technical details live in `docs/`:
 
 ## Ideas
 
-- Boost results that are linked to other strong results (`[[links]]` as a ranking signal)
+- Find out whether the link boost (`VAULTSEARCH_LINK_BOOST`) improves the results, and turn it on by default if so
 - A cross-encoder reranker over the top 20

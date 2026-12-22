@@ -9,9 +9,9 @@
 |---|---|---|
 | B1 | Exact keyword search for Japanese, including 1-2 kanji words | Done, not merged; the owner has to try it |
 | B2 | Refresh title and `created` when a note is renamed without edits | Done, not merged; the owner has to try it |
-| B3 | Date filters in the CLI, TUI and MCP server | Done, not merged or independently reviewed; the owner has to try it |
-| B4a | Relevance evaluation (`scripts/eval_search.py`) | Done, not merged or independently reviewed; needs about 40 queries labelled by the owner |
-| B4b | A ranking boost from `[[links]]` | Not started. Waits for a baseline from B4a |
+| B3 | Date filters in the CLI, TUI and MCP server | Done and reviewed, not merged; the owner has to try it |
+| B4a | Relevance evaluation (`scripts/eval_search.py`) | Done and reviewed, not merged; needs about 40 queries labelled by the owner |
+| B4b | A ranking boost from `[[links]]` | Built and **off by default**; not merged or independently reviewed. Whether it helps is unknown until there are labelled queries |
 | — | Cross-encoder reranker | Postponed: ~250 ms per search (estimate) against ~6 ms today |
 
 ## Implemented changes
@@ -25,6 +25,26 @@ One row per change, added when its milestone closes. "Tests" holds the real resu
 | 2026-12-22 | B2 | Renames refresh the note's title, headings, keywords and `created` | They stayed as before the rename until the note was edited | Updated within seconds, with nothing re-embedded; if the file was locked, the next rescan finishes it | 118 passed, 1 skipped (needs the real model). Not run: real model, real vault, Windows, iCloud | With the app open, rename a note in Obsidian, wait ~3 s and search for the new title | `cd19342` |
 | 2026-12-22 | B3 | Date filters by last edit: `--since`/`--until`, `/date`, and `since`/`until` in the MCP tools | No date filters. Folder and tag filters ran after the best 40 or so chunks were chosen, and could miss matches. `/recent` ignored the tag filter | Every filter chooses the notes before ranking. `/recent` follows the folder, tag and date. Folder names match in any case. Unfiltered results are identical | 188 passed, 1 skipped (needs the real model). Not run: real model, real vault, Windows, iCloud | `/date 7d`, `/date 2026-11` and `/date off` in the app; `vaultsearch search "…" --since 7d`; ask Claude Desktop what you edited this week | `a90afa4`, `7321a7a` |
 | 2026-12-22 | B4a | A script that measures relevance and compares two variants of the search | Only speed was measured | recall@10, MRR and nDCG@10 over labelled queries, and which queries got better or worse. The ranking itself didn't change | 200 passed, 1 skipped (needs the real model). Metrics checked against cases worked out by hand. Not run: real model, real labels | Label a few queries in a text file outside the repo (format at the top of the script) and run it | `ec808b5` |
+| 2026-12-22 | B3 and B4a, after an independent review | Five fixes | A range with "today" could close the app after midnight. Clearing the filters left the old listing on screen. `árbol` didn't find the folder `Árbol`. `2026-11-01..` was read as one day. Labels starting with `#` were skipped in silence | Ranges are fixed when typed, listings refresh, folders match in any case, open ranges work, and only `# ` starts a comment | 228 passed, 1 skipped (needs the real model); every fix had a failing test first | `/date 2026-11-01..`, then `ctrl+p` → *Search everything* | `4b390e7`, `283de03` |
+| 2026-12-22 | B4b | A link graph, backlinks built on it, and an optional link boost | Backlinks missed links with a folder, and mixed up notes with the same name. A delete inside a rename could not be rolled back | Backlinks follow Obsidian's rules. The boost is off by default, and without it results are identical | Same run as above. Not run: real model, real vault, Windows | The comparison below | `8bc9063`, `6b8550f`, `8231064` |
+
+## For the owner: does the link boost help?
+
+1. Create a text file **outside the repo**, for example `C:\Users\you\labels.txt`. Write each query on its own line and, indented below it, the notes that should come up:
+
+   ```
+   how was I studying kanji
+       Japanese/Review method.md
+       Japanese/Kanji.md
+   recruiter offer
+       Journal/2026-11-17.md
+   ```
+
+   Paths start at the vault's root. A line that starts with `# ` is a comment.
+2. Aim for about 40 queries you'd really type: names, questions, Spanish, English and Japanese. Choose the notes from memory or by browsing, **not by copying what vaultsearch returns**, or today's ranking will look perfect.
+3. Run `uv run python scripts/eval_search.py --vault "<vault>" --labels "<file>" --variants hybrid links`.
+4. Look at nDCG@10 and at the list of queries that changed. A few queries more or less can be chance: the boost is worth turning on only if it helps clearly more queries than it hurts.
+5. To try it in the app, set `VAULTSEARCH_LINK_BOOST=1`.
 
 ## Decisions
 
@@ -37,7 +57,8 @@ Found by reading the code at `625e83a`, not by running it:
 
 - Text above a note's first heading uses the title as its heading, so its chunk hash depends on the title. Anything that changes titles must match chunks under the old one, or they get re-embedded.
 - `Indexer.rel` resolves symlinks. Take titles from it, not from the original path, or a link and its target look like endless renames.
-- `backlinks` compares raw link text, so it misses links that include a folder.
+- **Known bug, older than B1, not fixed:** with the app and the MCP server open at once, only one of them indexes each edit. The other keeps its old vectors in memory, so its semantic search misses that edit until it restarts (keyword search does find it). `Store.link_graph` avoids this with `PRAGMA data_version`; `Store.vec_search` could do the same, at the cost of reloading the vectors.
+- The map (`viz/map3d.py`) still resolves links by name alone, ignoring folders. It could use `Store.link_graph`.
 - `scripts/bench_search.py` measures speed and `scripts/eval_search.py` relevance. The second needs about 40 labelled queries, which stay out of the repo. To test a ranking idea, add it to its `VARIANTS` and compare it with `hybrid` before making it the default.
 - SQLite's trigram tokenizer cannot match queries under 3 characters, so B1 uses a separate FTS5 table with one character per token.
 - BM25 scores from two FTS5 tables can't be added or compared: rarity is measured within each table. Fuse rankings instead.

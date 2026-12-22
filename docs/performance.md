@@ -71,7 +71,18 @@ Median of 5 runs, 30 repeats per query:
 - **The usual filters cost nothing**: ranking fewer notes makes up for looking up which ones pass. They also find more: with a folder, 30 results per query instead of 20.
 - **A filter that keeps most of the vault adds ~5 ms**, because FTS5 checks each match against thousands of allowed ids.
 
-To measure your own vault, pass `--folder`, `--tag`, `--since` or `--until` to `bench_search.py`.
+### Link boost
+
+> Container numbers, as above: the same vault with 5 links added to each note, 13 queries × 60 runs, median of 3 runs.
+
+| | p50 / p95, ms |
+| --- | --: |
+| boost off (the default) | 2.5 / 8.0 |
+| boost on | 2.6 / 8.6 |
+
+Building the link graph takes ~7 ms, once after each write and only if something needs it. To measure the boost on your own vault, set `VAULTSEARCH_LINK_BOOST=1` before running `bench_search.py`.
+
+To measure filters on your own vault, pass `--folder`, `--tag`, `--since` or `--until` to `bench_search.py`.
 
 ## Startup
 

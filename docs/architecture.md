@@ -74,11 +74,16 @@ A query runs two searches and merges their rankings.
 
 - A note's date is its last edit (the file's modification time), whoever made it; `created` is only used by the map. `core/dates.py` turns what the user writes into whole days in local time, both ends included.
 - Searches with text keep the order of relevance. Listings (`/recent`, `list_notes`) show the last edited first.
-- Folder names match whatever their case, in searches and in listings.
+- Folder names match whatever their case, accents included, in searches and in listings.
+- In `/date`, a single date moves on with the days ("7d" is always the last 7), but a range is fixed when typed. Otherwise "today 2026-12-22" would end before it starts once the day changes.
 
 **Fusion.** Reciprocal Rank Fusion (k = 60) merges the two rankings without any score tuning. At most 2 chunks per note are kept, so results stay varied.
 
 Embeddings find notes by meaning ("how was I studying" finds "review routine") but are bad at names and exact terms. BM25 is the opposite, which is why both are used.
+
+**Link boost** (`VAULTSEARCH_LINK_BOOST=1`, off by default). After the fusion, a candidate gets 0.001 for each of the 5 best notes it is linked with, in either direction, up to 0.002. For scale, being first in one ranking is worth 0.0167. It only reorders candidates: a link alone never adds a result. It stays off until it proves useful on labelled queries.
+
+**The link graph** (`core/links.py`) resolves every `[[link]]` to an indexed note as Obsidian does: any case, the end of a path, and the shortest path when names repeat. It serves the boost and the backlinks of `read_note`. It's built the first time it's needed, so startup doesn't pay for it, and dropped on every write, because a new note can change where the links of others go.
 
 **Measuring relevance.** `scripts/eval_search.py` scores the ranking on queries labelled by hand (recall@10, MRR, nDCG@10) and compares two variants. Changes to the ranking should be judged with it, on the real model and vault.
 
