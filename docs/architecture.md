@@ -80,6 +80,8 @@ A query runs two searches and merges their rankings.
 
 Embeddings find notes by meaning ("how was I studying" finds "review routine") but are bad at names and exact terms. BM25 is the opposite, which is why both are used.
 
+**Measuring relevance.** `scripts/eval_search.py` scores the ranking on queries labelled by hand (recall@10, MRR, nDCG@10) and compares two variants. Changes to the ranking should be judged with it, on the real model and vault.
+
 ## Embeddings
 
 - **Model.** `paraphrase-multilingual-MiniLM-L12-v2`: 384 dimensions, English, Spanish, Japanese and dozens more, runs on CPU with ONNX, needs no API key.
