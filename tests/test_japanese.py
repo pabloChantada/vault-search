@@ -128,3 +128,53 @@ def test_highlighting_marks_short_japanese_words():
     assert query_words("日本語の勉強") == ["日本語の勉強", "日本語", "勉強"]
     text = "x " * 300 + "明日は雨です" + " y" * 300
     assert "雨" in snippet(text, query_words("雨"), 80)
+
+
+@pytest.fixture
+def mostly_spanish(tmp_path):
+    """300 Spanish notes and 5 Japanese ones, 3 of them about 京都: common among the Japanese
+    notes, rare in the vault. Every Spanish note has "de", and 30 have "viaje". The space after
+    京都 is for the fake embedder, which only sees words between spaces."""
+    vault = tmp_path / "es"
+    vault.mkdir()
+    for i in range(300):
+        text = f"nota {i} de casa, {'viaje' if i % 10 == 0 else 'trabajo'}\n"
+        (vault / f"es{i}.md").write_text(text, encoding="utf-8")
+    for i in range(5):
+        (vault / f"ja{i}.md").write_text(f"{'京都' if i < 3 else '東京'} の話\n", encoding="utf-8")
+    engine = Engine(Config(vault=vault.resolve(), db_path=tmp_path / "es.db", embedder="hash"))
+    engine.start(watch=False, background=False)
+    yield engine
+    engine.stop()
+
+
+KYOTO = {"ja0", "ja1", "ja2"}
+
+
+@pytest.mark.parametrize("semantic", [False, True])
+def test_spanish_matches_do_not_bury_the_japanese_ones(mostly_spanish, semantic):
+    # Each table has its own idea of how rare a word is, so their scores can't be compared
+    if not semantic:
+        mostly_spanish.searcher.embedder = None
+    top = [h.title for h in mostly_spanish.searcher.search("京都 viaje", limit=8)]
+    assert set(top) >= KYOTO and len(set(top) - KYOTO) >= 3  # and the other way round
+    assert top[0] in KYOTO
+
+    both = mostly_spanish.cfg.vault / "both.md"
+    both.write_text("un viaje a 京都\n", encoding="utf-8")
+    mostly_spanish.indexer.sync_all()
+    assert mostly_spanish.searcher.search("京都 viaje", limit=8)[0].title == "both"
+
+
+def test_common_words_are_dropped_next_to_japanese(mostly_spanish):
+    assert _fts_query("京都 de", frozenset({"de"})) == ""  # "de" isn't all there is to search for
+    mostly_spanish.searcher.embedder = None
+    assert "de" in mostly_spanish.store.common_terms()
+    assert found(mostly_spanish, "京都 de") == KYOTO
+
+
+def test_broken_text_in_a_query_is_not_an_error(ja):
+    ja.searcher.embedder = ja.indexer.embedder
+    for query in ("雨 \ud800", "\udc00", "京\ud800都"):  # half of a surrogate pair: can't be encoded
+        ja.searcher.search(query)
+    assert ja.searcher.search("雨 \ud800", limit=1)[0].title == "Weather"

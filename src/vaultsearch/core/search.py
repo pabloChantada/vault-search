@@ -38,10 +38,13 @@ def _fts_query(q: str, common: frozenset[str] = frozenset()) -> str:
     their IDF is close to 0, so they barely move the ranking, yet FTS5 has to score every
     row they match ("de" is in 87% of the chunks of a Spanish vault, and made long
     questions take 30-40 ms instead of 1-2 ms). If every word is common, they're all kept.
-    Words in Japanese go through `_cjk_query` instead.
+    Words in Japanese go through `_cjk_query` instead, and count as something else to search for.
     """
-    words = list({fold(w): w for w in split_query(q)[0] if len(w) > 1}.values())
-    words = [w for w in words if fold(w) not in common] or words
+    plain, japanese = split_query(q)
+    words = list({fold(w): w for w in plain if len(w) > 1}.values())
+    rare = [w for w in words if fold(w) not in common]
+    if rare or japanese:
+        words = rare
     return " OR ".join(f'"{w}"*' for w in words)
 
 
@@ -66,11 +69,15 @@ class Searcher:
     def search(self, query: str, limit: int = 8, folder: str | None = None, tag: str | None = None) -> list[Hit]:
         pool = max(limit * 5, 40) if (folder or tag) else max(limit * 3, 20)
         ranks: dict[int, float] = {}
+        query = query.encode("utf-8", "replace").decode()  # a lone surrogate can't be embedded
 
-        fts_expr = _fts_query(query, self.store.common_terms())
-        cjk_expr = _cjk_query(query)
-        if fts_expr or cjk_expr:
-            for rank, (cid, _) in enumerate(self.store.fts_search(fts_expr, pool, cjk_expr)):
+        # Two rankings, not one: BM25 judges how rare a word is within its table, so scores from
+        # the two can't be compared. Japanese first, as it wins the ties.
+        for table, expr in (
+            ("chunks_cjk", _cjk_query(query)),
+            ("chunks_fts", _fts_query(query, self.store.common_terms())),
+        ):
+            for rank, (cid, _) in enumerate(self.store.fts_search(expr, pool, table) if expr else ()):
                 ranks[cid] = ranks.get(cid, 0.0) + 1.0 / (RRF_K + rank)
 
         if (embedder := self.embedder) is not None:

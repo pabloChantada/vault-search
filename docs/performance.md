@@ -47,10 +47,10 @@ Median of 5 runs, 30 repeats per query:
 
 | p50 / p95, ms | before | with `chunks_cjk` |
 | --- | --: | --: |
-| default queries, total | 3.5 / 9.8 | 3.7 / 10.0 |
-| default queries, BM25 | 1.9 / 7.7 | 2.1 / 8.3 |
-| 10 Japanese and mixed queries, total | 1.1 / 2.0 | 2.2 / 4.8 |
-| 10 Japanese and mixed queries, BM25 | 0.1 / 0.5 | 0.6 / 3.2 |
+| default queries, total | 2.7 / 7.5 | 2.9 / 7.6 |
+| default queries, BM25 | 1.6 / 6.2 | 1.6 / 6.2 |
+| 10 Japanese and mixed queries, total | 1.1 / 1.8 | 1.8 / 3.1 |
+| 10 Japanese and mixed queries, BM25 | 0.1 / 0.4 | 0.5 / 1.3 |
 
 - **Spanish and English searches do the same work as before.** For 18 queries, the chunks and their BM25 scores are identical.
 - **Japanese searches cost about 1 ms more**, because they now find chunks to score. Before, they found almost none.

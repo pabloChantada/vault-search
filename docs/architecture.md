@@ -60,7 +60,8 @@ A query runs two searches and merges their rankings.
 - `unicode61` splits on spaces and punctuation, so it indexes a whole run of Japanese as one term. `chunks_cjk` holds only the words that contain Japanese, with one character per token, and each word of the query is a phrase of its characters: "漢字" becomes `"漢 字"`. One kanji or ten, a word matches only where its characters appear together, in order. A marker between words stops a phrase from matching across punctuation ("東京。都市" doesn't contain "京都").
 - A query like "日本語の勉強" also searches for the kanji and katakana words inside it ("日本語", "勉強"), as few notes have the exact run. Single kanji inside a longer word are left out: the 食 of "食べる" would find "食事".
 - Both sides are normalised (NFKC), so half-width katakana and decomposed kana match. カ and ガ stay different letters.
-- A chunk's score is the sum of its BM25 in both tables, so the keyword side is still one ranking for the fusion.
+- The two tables give two rankings, fused with the semantic one. Their BM25 scores can't be added: each table judges how rare a word is among its own rows, so 京都 is common among a few Japanese notes even if the vault is mostly in Spanish, and would score close to 0. A chunk that matches in both scripts gets both contributions.
+- Common words are always dropped from a query that has Japanese: next to 京都, "de" isn't worth a search.
 - **Why not a trigram index:** it can't match queries under 3 characters, and many Japanese words have 1 or 2. **Why a separate table:** spelling out Japanese inside `chunks_fts` would change the length of every mixed chunk, and with it the scores of Spanish and English searches, and would remove Japanese from the suggestions' vocabulary.
 
 **KNN over the embeddings** (`core/vectors.py`):

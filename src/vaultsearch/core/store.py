@@ -247,29 +247,20 @@ class Store:
             return True
 
     # ---------- search ----------
-    def fts_search(self, match_expr: str, k: int, cjk_expr: str = "") -> list[tuple[int, float]]:
-        """The k best chunks as (chunk id, BM25 score), best (lowest) first.
-
-        `match_expr` runs on the words and `cjk_expr` on the Japanese ones; either can be empty.
-        A chunk found by both gets the sum, which is how FTS5 scores an OR.
-        """
-        scores: dict[int, float] = {}
+    def fts_search(self, match_expr: str, k: int, table: str = "chunks_fts") -> list[tuple[int, float]]:
+        """The k best chunks of `table` (chunks_fts or chunks_cjk) as (chunk id, BM25 score),
+        best (lowest) first."""
         with self.lock:
-            for table, expr in (("chunks_fts", match_expr), ("chunks_cjk", cjk_expr)):
-                if not expr:
-                    continue
-                try:
-                    rows = self.db.execute(
-                        # bm25 weights: title 3, heading 2, body 1
-                        f"SELECT rowid, bm25({table}, 3.0, 2.0, 1.0) AS s FROM {table} "
-                        f"WHERE {table} MATCH ? ORDER BY s LIMIT ?",
-                        (expr, k),
-                    ).fetchall()
-                except sqlite3.OperationalError:
-                    continue
-                for r in rows:
-                    scores[r["rowid"]] = scores.get(r["rowid"], 0.0) + r["s"]
-        return sorted(scores.items(), key=lambda item: item[1])[:k]
+            try:
+                rows = self.db.execute(
+                    # bm25 weights: title 3, heading 2, body 1
+                    f"SELECT rowid, bm25({table}, 3.0, 2.0, 1.0) AS s FROM {table} "
+                    f"WHERE {table} MATCH ? ORDER BY s LIMIT ?",
+                    (match_expr, k),
+                ).fetchall()
+            except sqlite3.OperationalError:
+                return []
+            return [(r["rowid"], r["s"]) for r in rows]
 
     def vec_search(self, emb: list[float], k: int) -> list[tuple[int, float]]:
         """The k chunks nearest to `emb` as (chunk id, cosine distance), nearest first."""
