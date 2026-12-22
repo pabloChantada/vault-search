@@ -136,7 +136,8 @@ class ImageScreen(Screen[None]):
     def action_open_outside(self) -> None:
         from .widgets import open_with_system
 
-        open_with_system(self.images[self.index])
+        if error := open_with_system(self.images[self.index]):
+            self.notify(error, severity="warning", timeout=4)
 
     def _show(self) -> None:
         from PIL import Image as PILImage

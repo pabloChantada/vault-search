@@ -134,3 +134,34 @@ def test_without_terminal_graphics_images_open_in_the_system_viewer(tmp_path, mo
 
     asyncio.run(scenario())
     assert [p.name for p in opened] == ["a.png"]
+
+
+def test_an_image_no_app_can_open_is_a_notice_not_a_crash(tmp_path, monkeypatch, note_ready):
+    """`os.startfile` raises when Windows has no app for the file type (.avif on a bare install)
+    or the file is gone; elsewhere Popen raises when xdg-open is missing."""
+    note = _note_with_images(tmp_path)
+    monkeypatch.setattr(images, "_mode", "none")
+
+    def refuse(*args, **kwargs):
+        raise OSError(22, "No application is associated with the specified file for this operation")
+
+    monkeypatch.setattr(widgets.os, "startfile", refuse, raising=False)
+    monkeypatch.setattr(widgets.subprocess, "Popen", refuse)
+
+    async def scenario():
+        async with _Host().run_test(size=(100, 30)) as pilot:
+            view = pilot.app.query_one(NoteView)
+            view.files = VaultFiles(tmp_path)
+            view.show_file(note)
+            await note_ready(pilot, view)
+            view.action_follow(next(i for i, t in enumerate(view.page.targets) if t.kind == "image"))
+            await pilot.pause(0.1)
+            assert any("a.png" in n.message for n in pilot.app._notifications)
+
+            monkeypatch.setattr(images, "_mode", "sixel")
+            await pilot.app.push_screen(ImageScreen([tmp_path / "a.png"]))
+            await pilot.press("o")
+            await pilot.pause(0.1)
+            assert pilot.app.is_running
+
+    asyncio.run(scenario())

@@ -39,6 +39,65 @@ What it shows:
 - **Prefix matching is kept on purpose.** Prefix matching only the last word would have been just as fast, but it changed up to 12 of the top 30 results: the prefix is what lets "árbol" find "árboles".
 - **A search costs less than a keystroke now**, so the TUI waits only 80 ms after you stop typing (it used to wait 250 ms). Embedding the query is most of what's left, and it already runs inside onnxruntime.
 
+### Japanese keyword index
+
+> These numbers come from a Linux container, not from the laptop and vault used in the rest of this page: a synthetic vault (430 notes, 6,450 chunks, a third of the notes with Japanese), the `hash` embedder and one BLAS thread. Only compare them with each other.
+
+Median of 5 runs, 30 repeats per query:
+
+| p50 / p95, ms | before | with `chunks_cjk` |
+| --- | --: | --: |
+| default queries, total | 2.7 / 7.5 | 2.9 / 7.6 |
+| default queries, BM25 | 1.6 / 6.2 | 1.6 / 6.2 |
+| 10 Japanese and mixed queries, total | 1.1 / 1.8 | 1.8 / 3.1 |
+| 10 Japanese and mixed queries, BM25 | 0.1 / 0.4 | 0.5 / 1.3 |
+
+- **Spanish and English searches do the same work as before.** For 18 queries, the chunks and their BM25 scores are identical.
+- **Japanese searches cost about 1 ms more**, because they now find chunks to score. Before, they found almost none.
+- **Indexing:** SQLite writes went from 0.38 to 0.55 s for the whole vault (median of 7 builds), and the file grew by 4.5%. Embedding with the real model takes far longer than either.
+
+### Filtered searches
+
+> Container numbers, as above: same kind of synthetic vault, 13 queries × 30 runs, 30 results, median of 5 runs. The `hash` embedder is almost free, so a real search adds the time to embed the query.
+
+| filter (p50 / p95, ms) | keeps | filter after ranking | filter before ranking |
+| --- | --: | --: | --: |
+| none | 100% | 2.8 / 8.7 | 2.7 / 8.8 |
+| a folder | 8% | 3.1 / 8.6 | 2.8 / 7.7 |
+| a tag | 20% | 3.7 / 10.4 | 3.2 / 7.9 |
+| a month | 7% | — | 2.6 / 7.7 |
+| a whole year back | 85% | — | 7.5 / 15.4 |
+
+- **The usual filters cost nothing**: ranking fewer notes makes up for looking up which ones pass. They also find more: with a folder, 30 results per query instead of 20.
+- **A filter that keeps most of the vault adds ~5 ms**, because FTS5 checks each match against thousands of allowed ids.
+
+### Link boost
+
+> Container numbers, as above: the same vault with 5 links added to each note, 13 queries × 60 runs, median of 3 runs.
+
+| | p50 / p95, ms |
+| --- | --: |
+| boost off (the default) | 2.5 / 8.0 |
+| boost on | 2.6 / 8.6 |
+
+Building the link graph takes ~7 ms, once after each write and only if something needs it. To measure the boost on your own vault, set `VAULTSEARCH_LINK_BOOST=1` before running `bench_search.py`.
+
+### Edits indexed by another process
+
+> Container numbers, as above: the synthetic vault without the added links, and a second process indexing the edits. Median of 3 runs.
+
+| | ms |
+| --- | --: |
+| search with no outside changes, p50 / p95, before | 2.6 / 9.5 |
+| search with no outside changes, p50 / p95, now | 2.7 / 7.7 |
+| first KNN after another process indexed one edit | 2.0 |
+| the same, after 256 new chunks | 8.6 |
+| loading every vector again, for comparison | 41.8 |
+
+The check itself costs microseconds: the difference between the first two rows is noise.
+
+To measure filters on your own vault, pass `--folder`, `--tag`, `--since` or `--until` to `bench_search.py`.
+
 ## Startup
 
 Measured from launch, with the model already downloaded:

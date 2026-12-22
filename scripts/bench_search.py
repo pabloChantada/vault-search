@@ -55,7 +55,7 @@ DEFAULT_QUERIES: list[tuple[str, str]] = [
     ("prefix", "est"),
 ]
 
-PHASES = ("embed query", "bm25", "knn", "fetch rows", "fuse + filter")
+PHASES = ("filter notes", "embed query", "bm25", "knn", "fetch rows", "fuse + filter")
 
 
 class PhaseTimer:
@@ -111,6 +111,7 @@ def _copy_index(src: Path, dst: Path) -> None:
 
 def _instrument(searcher: Searcher, timer: PhaseTimer) -> None:
     searcher.embedder.embed = timer.wrap("embed query", searcher.embedder.embed)  # type: ignore[method-assign]
+    searcher.store.chunk_ids = timer.wrap("filter notes", searcher.store.chunk_ids)  # type: ignore[method-assign]
     searcher.store.fts_search = timer.wrap("bm25", searcher.store.fts_search)  # type: ignore[method-assign]
     searcher.store.vec_search = timer.wrap("knn", searcher.store.vec_search)  # type: ignore[method-assign]
     searcher.store.chunks_by_ids = timer.wrap("fetch rows", searcher.store.chunks_by_ids)  # type: ignore[method-assign]
@@ -122,13 +123,15 @@ def benchmark(
     repeat: int = 20,
     limit: int = 30,
     source_db: Path | None = None,
+    filters: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Load the model, open (or build) the index in cfg.db_path, and time every query `repeat` times.
 
     `source_db`, if it exists, is copied into cfg.db_path first. `limit` defaults to 30,
-    the number of results the TUI asks for.
+    the number of results the TUI asks for. `filters` (folder, tag, since, until) apply to every query.
     """
     queries = queries or DEFAULT_QUERIES
+    filters = filters or {}
     built = False
     if source_db is not None and source_db.exists():
         _copy_index(source_db, cfg.db_path)
@@ -149,14 +152,14 @@ def benchmark(
         store.warm()  # the engine does this at startup, so keep it out of the first query
         vectors_s = time.perf_counter() - t0
 
-        searcher = Searcher(store, embedder)
+        searcher = Searcher(store, embedder, cfg.link_boost)
         timer = PhaseTimer()
         _instrument(searcher, timer)
 
         # The very first query pays for ONNX/SQLite warm-up: report it apart, it's what
         # you feel on the first keystroke after launch.
         t0 = time.perf_counter()
-        searcher.search(queries[0][1], limit=limit)
+        searcher.search(queries[0][1], limit=limit, **filters)
         first_s = time.perf_counter() - t0
         timer.take()
 
@@ -167,7 +170,7 @@ def benchmark(
         for _ in range(repeat):
             for category, q in queries:
                 t0 = time.perf_counter()
-                hits = searcher.search(q, limit=limit)
+                hits = searcher.search(q, limit=limit, **filters)
                 total = time.perf_counter() - t0
                 spent = timer.take()
                 spent["fuse + filter"] = max(total - sum(spent.values()), 0.0)
@@ -190,6 +193,7 @@ def benchmark(
         "model_load_s": load_s,
         "warm_ms": 1000 * vectors_s,
         "limit": limit,
+        "filters": filters,
         "repeat": repeat,
         "queries": len(queries),
         "first_query_ms": 1000 * first_s,
@@ -258,6 +262,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--queries", type=Path, help="File with one query per line (optionally shape<TAB>query)")
     ap.add_argument("--repeat", type=int, default=20, help="Times each query is run (default 20)")
     ap.add_argument("--limit", type=int, default=30, help="Results per query (default 30, as in the TUI)")
+    for name in ("folder", "tag", "since", "until"):
+        ap.add_argument(f"--{name}", help=f"Run every query with this {name} filter")
     ap.add_argument("--json", action="store_true", help="Also print the raw results as JSON on stdout")
     args = ap.parse_args(argv)
 
@@ -271,7 +277,8 @@ def main(argv: list[str] | None = None) -> None:
         if args.threads:
             cfg = replace(cfg, embed_threads=args.threads)
         queries = _read_queries(args.queries) if args.queries else None
-        res = benchmark(cfg, queries, repeat=args.repeat, limit=args.limit, source_db=src.db_path)
+        res = benchmark(cfg, queries, repeat=args.repeat, limit=args.limit, source_db=src.db_path,
+                        filters={k: v for k in ("folder", "tag", "since", "until") if (v := getattr(args, k))})
 
     _print_report(res)
     if args.json:

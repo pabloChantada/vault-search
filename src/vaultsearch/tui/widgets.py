@@ -30,13 +30,19 @@ from .reader import Page, RenderCache, render
 HINT_KEYS = "asdfghjklqwertyuiopzxcvbnm"  # labels for links on screen in hint mode, home row first
 
 
-def open_with_system(path: Path) -> None:
-    """Open a file in the app the OS associates with it (an image viewer for images)."""
-    if sys.platform == "win32":
-        os.startfile(path)  # noqa: S606 - a file from the user's own vault
-    else:
-        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def open_with_system(path: Path) -> str | None:
+    """Open a file in the app the OS associates with it (an image viewer for images).
+
+    Returns why it couldn't: Windows refuses a file type no app is set for, or a file that is gone."""
+    try:
+        if sys.platform == "win32":
+            os.startfile(path)  # noqa: S606 - a file from the user's own vault
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        return f"Couldn't open {path.name}: {e.strerror or e}"
+    return None
 
 
 def mark_words(text: str, words: list[str]) -> Content:
@@ -296,7 +302,8 @@ class NoteView(ScrollView, can_focus=True):
                 gallery = list(dict.fromkeys(x.path for x in self.page.targets if x.kind == "image" and x.path))
                 self.app.push_screen(images.ImageScreen(gallery, gallery.index(t.path)))
             else:
-                open_with_system(t.path)  # the terminal can't draw pixels
+                if error := open_with_system(t.path):  # the terminal can't draw pixels
+                    self.notify(error, severity="warning", timeout=4)
 
     def action_back(self) -> None:
         """Back to the note this one was reached from, where it was left."""

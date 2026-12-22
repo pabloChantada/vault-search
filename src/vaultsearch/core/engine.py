@@ -51,7 +51,7 @@ class Engine:
         if dim := Store.existing_dim(self.cfg.db_path, model_id):
             self.store = Store(self.cfg.db_path, dim, model_id)
             self.store.warm()
-            self.searcher = Searcher(self.store, None)
+            self.searcher = Searcher(self.store, None, self.cfg.link_boost)
             self.keywords_ready.set()
 
         log.debug("Loading embedding model (%s)...", self.cfg.embed_model)
@@ -64,7 +64,7 @@ class Engine:
                 self.store.db.close()
             self.store = Store(self.cfg.db_path, embedder.dim, model_id)
             self.store.warm()
-            self.searcher = Searcher(self.store, embedder)
+            self.searcher = Searcher(self.store, embedder, self.cfg.link_boost)
         else:
             self.searcher.embedder = embedder
         self.indexer = Indexer(self.cfg, self.store, embedder)

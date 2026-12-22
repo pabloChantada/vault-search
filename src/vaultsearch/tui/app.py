@@ -26,6 +26,8 @@ from textual.timer import Timer
 from textual.widgets import Input, ListItem, Static
 
 from ..core import Config, Engine
+from ..core.dates import date_range, describe_dates, local_time, parse_dates
+from ..core.errors import IndexReplacedError
 from ..core.links import VaultFiles
 from ..core.text import query_words, snippet
 from .help import COMMANDS, WELCOME_MD
@@ -86,11 +88,13 @@ class VaultSearchApp(App):
         self.progress = ""
         self.folder: str | None = None
         self.tag: str | None = None
+        self.dates: tuple[str | None, str | None] | None = None  # (since, until), see parse_dates
         self.summary = ""  # "12 results, 8 ms"
         self.events: deque[str] = deque(maxlen=300)
         self._last_event: tuple[float, str, bool] | None = None  # (when, text, is_problem)
         self._debounce: Timer | None = None
         self._last_query = ""
+        self._listing = 0  # how many recent notes were asked for, while they are what's on screen
         self._map_busy = False
         self._map_stop = threading.Event()  # stops the map warm-up thread
         self._items: list[ListItem] = []  # what the results list holds now (see _on_highlighted)
@@ -154,7 +158,11 @@ class VaultSearchApp(App):
         self.engine.start_watching()
         self.state = "indexing"
         t0 = time.perf_counter()
-        counts = self.engine.indexer.sync_all(on_progress=self._on_progress)
+        try:
+            counts = self.engine.indexer.sync_all(on_progress=self._on_progress)
+        except IndexReplacedError as e:
+            self.state = f"error: {e}"
+            return
         self.progress = ""
         self.state = "ready"
         self.call_from_thread(self.log_event, logging.INFO,
@@ -214,9 +222,12 @@ class VaultSearchApp(App):
     def _refresh_scope(self) -> None:
         parts = [f"in [b]{escape(self.folder)}/[/]"] if self.folder else []
         parts += [f"tagged [b]#{escape(self.tag)}[/]"] if self.tag else []
+        parts += [f"[b]{escape(describe_dates(*self.dates))}[/]"] if self.dates else []
         scope = self.query_one("#scope", Static)
         scope.display = bool(parts)
-        scope.update("[$ash]Only notes[/] " + " and ".join(parts) + "   [$ash]/folder off  /tag off[/]")
+        active = {"/folder": self.folder, "/tag": self.tag, "/date": self.dates}
+        off = "  ".join(f"{command} off" for command, value in active.items() if value)
+        scope.update("[$ash]Only notes[/] " + " and ".join(parts) + f"   [$ash]{off}[/]")
 
     def log_event(self, level: int, msg: str) -> None:
         self.events.append(f"{datetime.now():%H:%M:%S}  {msg}")
@@ -228,8 +239,9 @@ class VaultSearchApp(App):
         yield SystemCommand("Recent notes", "The notes you edited last", lambda: self.run_command("/recent"))
         yield SystemCommand("Search one folder", "Type the folder after /folder", lambda: self._ask("/folder "))
         yield SystemCommand("Search one tag", "Type the tag after /tag", lambda: self._ask("/tag "))
-        if self.folder or self.tag:
-            yield SystemCommand("Search everything", "Clear the folder and tag", self.clear_scope)
+        yield SystemCommand("Search by date", "Type a date after /date", lambda: self._ask("/date "))
+        if self.folder or self.tag or self.dates:
+            yield SystemCommand("Search everything", "Clear the folder, tag and date", self.clear_scope)
         yield SystemCommand("Open the 3D map", "In a window of its own", self.action_map)
         night = self.theme == NIGHT_THEME.name
         yield SystemCommand("Paper colours" if night else "Night colours",
@@ -308,14 +320,19 @@ class VaultSearchApp(App):
 
     @work(thread=True, exclusive=True, group="search")
     def run_search(self, query: str) -> None:
-        self._last_query = query
+        self._last_query, self._listing = query, 0
         if not self.engine.keywords_ready.wait(0.05):
             self.summary = "opening the index…"
             return  # boot() re-runs the last query once it can
         searcher = self.engine.searcher
         semantic = searcher.semantic
+        since, until = self.dates or (None, None)
         t0 = time.perf_counter()
-        hits = searcher.search(query, limit=30, folder=self.folder, tag=self.tag)
+        try:
+            hits = searcher.search(query, limit=30, folder=self.folder, tag=self.tag, since=since, until=until)
+        except IndexReplacedError as e:
+            self.state = f"error: {e}"
+            return
         self.call_from_thread(self._show_hits, query, hits, (time.perf_counter() - t0) * 1000, semantic)
 
     def _show_hits(self, query: str, hits: list[Hit], ms: float, semantic: bool = True) -> None:
@@ -332,7 +349,8 @@ class VaultSearchApp(App):
         self._fill_results(items, summary)
         if not hits:
             self.query_one("#note", NoteView).show_text(
-                f"Nothing matches **{query}**. Try other words, or `/folder off` if a folder filter is on.")
+                f"Nothing matches **{query}**. Try other words, or `/folder off`, `/tag off` or `/date off` "
+                "if a filter is on.")
 
     def _fill_results(self, items: list[ListItem], summary: str) -> None:
         results = self.query_one("#results", ResultList)
@@ -479,12 +497,14 @@ class VaultSearchApp(App):
         self._fill_results(items, "enter runs the command, → completes it")
 
     def clear_scope(self) -> None:
-        self.folder = self.tag = None
+        self.folder = self.tag = self.dates = None
         self._scope_changed()
 
     def _scope_changed(self) -> None:
         self._refresh_scope()
-        if self._last_query:
+        if self._listing:
+            self.show_recent(self._listing)
+        elif self._last_query:
             self.run_search(self._last_query)
 
     def run_command(self, raw: str) -> None:
@@ -500,6 +520,8 @@ class VaultSearchApp(App):
         elif cmd == "/tag":
             self.tag = None if arg in ("", "off") else arg.lstrip("#")
             self._scope_changed()
+        elif cmd == "/date":
+            self.set_dates(arg)
         elif cmd == "/map":
             self.action_map()
         elif cmd == "/reindex":
@@ -509,16 +531,29 @@ class VaultSearchApp(App):
         else:
             self.notify(f"There is no {cmd} command. Press ctrl+p to see them all", severity="warning")
 
+    def set_dates(self, text: str) -> None:
+        try:
+            self.dates = None if text.lower() in ("", "off") else parse_dates(text)
+        except ValueError as e:
+            self.notify(str(e), severity="warning", markup=False)
+            self._ask(f"/date {text}")  # to correct it
+            return
+        self._scope_changed()
+        if self.dates and not self._last_query and not self._listing:
+            self.show_recent(30)  # a date is a question on its own: what did I edit then?
+
     @work(thread=True, group="recent")
     def show_recent(self, n: int) -> None:
+        self._listing = n
         if not self.engine.ready.wait(30):
             return
-        rows = self.engine.store.list_files(self.folder, n)
+        start, end = date_range(*(self.dates or (None, None)))
+        rows = self.engine.store.list_files(self.folder, n, tag=self.tag, since=start, until=end)
 
         def build() -> None:
             items: list[ListItem] = []
             for r in rows:
-                when = datetime.fromtimestamp(r["mtime"]).strftime("edited %d %b, %H:%M")
+                when = local_time(r["mtime"]).strftime("edited %d %b %Y, %H:%M")
                 items.append(ResultItem(r["path"], "", f"[$ash]{when}[/]"))
             self._fill_results(items, f"{len(rows)} recent notes")
             self.action_focus_results()
@@ -530,7 +565,11 @@ class VaultSearchApp(App):
         if not self.engine.ready.wait(30):
             return
         self.state = "rescanning"
-        counts = self.engine.indexer.sync_all(on_progress=self._on_progress)
+        try:
+            counts = self.engine.indexer.sync_all(on_progress=self._on_progress)
+        except IndexReplacedError as e:
+            self.state = f"error: {e}"
+            return
         self.progress = ""
         self.state = "ready"
         self.call_from_thread(self.log_event, logging.INFO, f"Rescan: {_describe(counts)}")

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import time
-from datetime import datetime
 
 from rich.console import Console
 from rich.padding import Padding
@@ -12,6 +11,8 @@ from rich.table import Table
 from rich.text import Text
 
 from ..core import Config, Engine
+from ..core.dates import local_time
+from ..core.errors import IndexReplacedError
 from ..core.text import query_words, snippet
 from ..theme import ACCENT, DELETED, DIM, NEW, PATH
 
@@ -125,11 +126,12 @@ def cmd_status(cfg: Config) -> None:
         rt.add_column(style=PATH)
         rt.add_column(style=DIM, justify="right")
         for r in recent:
-            rt.add_row(r["path"], datetime.fromtimestamp(r["mtime"]).strftime("%d %b %H:%M"))
+            rt.add_row(r["path"], local_time(r["mtime"]).strftime("%d %b %H:%M"))
         console.print(rt)
 
 
-def cmd_search(cfg: Config, query: str | None, limit: int, folder: str | None, tag: str | None, sync: bool) -> None:
+def cmd_search(cfg: Config, query: str | None, limit: int, folder: str | None, tag: str | None, sync: bool,
+               since: str | None = None, until: str | None = None) -> None:
     engine = _open_engine(cfg)
     if sync:
         counts, _ = _sync_with_progress(engine, "Updating index")
@@ -138,7 +140,7 @@ def cmd_search(cfg: Config, query: str | None, limit: int, folder: str | None, t
 
     def run(q: str) -> None:
         t0 = time.perf_counter()
-        hits = engine.searcher.search(q, limit=limit, folder=folder, tag=tag)
+        hits = engine.searcher.search(q, limit=limit, folder=folder, tag=tag, since=since, until=until)
         _print_hits(hits, q, (time.perf_counter() - t0) * 1000)
 
     if query:
@@ -171,6 +173,10 @@ def cmd_watch(cfg: Config) -> None:
     try:
         while True:
             time.sleep(1)
+            # Both have already been logged. Running on without watching would look like it works
+            if isinstance(engine.error, IndexReplacedError) or (engine.watcher and engine.watcher.error):
+                engine.stop()
+                raise SystemExit(1)
     except KeyboardInterrupt:
         engine.stop()
 

@@ -54,6 +54,9 @@ class VectorIndex:
     def __contains__(self, cid: int) -> bool:
         return cid in self._row
 
+    def ids(self) -> set[int]:
+        return set(self._row)
+
     def add(self, cid: int, emb: Iterable[float]) -> None:
         if cid in self._row:
             self.remove(cid)
@@ -77,20 +80,26 @@ class VectorIndex:
             self._row[moved] = i
         self._n = last
 
-    def search(self, emb: Iterable[float], k: int) -> list[tuple[int, float]]:
+    def search(self, emb: Iterable[float], k: int, only: list[int] | None = None) -> list[tuple[int, float]]:
         """The k nearest chunks as (chunk id, cosine distance), nearest first.
 
         Distances are 1 - cosine similarity, the same values sqlite-vec reports. Ties go to
-        the lower id, so the order doesn't depend on where removals moved rows.
+        the lower id, so the order doesn't depend on where removals moved rows. `only` limits
+        the search to those chunk ids.
         """
-        k = min(k, self._n)
-        if k <= 0:
-            return []
+        ids = self._ids[: self._n]
         q = _normalize(np.asarray(emb, dtype=np.float32))
         sims = self._m[: self._n] @ q
-        top = np.argpartition(-sims, k - 1)[:k] if k < self._n else np.arange(self._n)
-        top = top[np.lexsort((self._ids[top], -sims[top]))]
-        return [(int(self._ids[i]), float(1.0 - sims[i])) for i in top]
+        if only is not None:
+            # Scoring every row and then picking is faster than copying the wanted rows out
+            wanted = np.isin(ids, np.asarray(only, dtype=np.int64))
+            ids, sims = ids[wanted], sims[wanted]
+        k = min(k, len(ids))
+        if k <= 0:
+            return []
+        top = np.argpartition(-sims, k - 1)[:k] if k < len(ids) else np.arange(len(ids))
+        top = top[np.lexsort((ids[top], -sims[top]))]
+        return [(int(ids[i]), float(1.0 - sims[i])) for i in top]
 
     def _grow(self) -> None:
         cap = 2 * len(self._m)

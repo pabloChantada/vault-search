@@ -34,7 +34,7 @@ Every time you save a note in Obsidian, the status line flashes it being re-inde
 
 ![slash commands](docs/images/tui-commands.svg)
 
-`/recent` lists what you touched lately. `/folder Japanese` or `/tag journal` narrows every search until you turn it off:
+`/recent` lists what you touched lately. `/folder Japanese`, `/tag journal` or `/date 2026-11` narrows every search, and `/recent` too, until you turn it off (`/date off`). A date is about the note's last edit, whoever made it: a day (`2026-11-17`), a month, a year, `today`, `yesterday`, the last days or weeks (`7d`, `2w`), or a range (`2026-11-01 2026-11-15`, or open: `2026-11-01..`).
 
 ![recently modified notes](docs/images/tui-recent.svg)
 
@@ -92,6 +92,12 @@ export VAULT_PATH="path\to\vault"
 
 Now `uv run vaultsearch` makes it simpler.
 
+### Updating
+
+**Quit the app and Claude Desktop first** (on Windows, also from the tray icon). Claude Desktop keeps a vaultsearch server running, and an old one would go on writing to the index the new version has just rebuilt. Then run `git pull` and `uv sync`. When the format of the index changes, the next start rebuilds it, which takes as long as the first time.
+
+If you updated with one of them open and some notes don't show up in searches, quit both, delete the index and start again. It's the file `<vault>-<hash>.db` in the `.vaultsearch` folder of your home directory (`vaultsearch status` prints the exact path), along with the `-wal` and `-shm` files next to it, if there are any. It gets rebuilt from your notes, which are never touched.
+
 ---
 
 ## The CLI
@@ -102,6 +108,7 @@ For quick lookups or scripts, the same engine is available as commands:
 vaultsearch index                      # update the index, with a progress bar and a summary
 vaultsearch search "kanji compounds"   # print the top results
 vaultsearch search "habits" --tag reading -n 5
+vaultsearch search "habits" --since 7d  # edited in the last 7 days; also --until, both inclusive
 vaultsearch status                     # index size and recently modified notes
 vaultsearch watch                      # keep the index fresh in the background
 vaultsearch map --open                 # map of the vault in its own window
@@ -137,9 +144,9 @@ Restart Claude Desktop and ask things like *"what did I write about kanji review
 
 | Tool                                          | What it's for                                       |
 | --------------------------------------------- | --------------------------------------------------- |
-| `search_vault(query, limit, folder?, tag?)` | hybrid search, optionally scoped to a folder or tag |
+| `search_vault(query, limit, folder?, tag?, since?, until?)` | hybrid search, optionally scoped to a folder, a tag or the dates of the last edit |
 | `read_note(path)`                           | the full note, plus the notes that link to it       |
-| `list_notes(folder?, limit)`                | most recently modified notes                        |
+| `list_notes(folder?, limit, since?, until?)` | most recently modified notes, optionally between two dates |
 | `index_status()`                            | how many notes and chunks are indexed               |
 
 While Claude Desktop is open, the server keeps watching your vault, just like the TUI does.
@@ -156,6 +163,7 @@ While Claude Desktop is open, the server keeps watching your vault, just like th
 | `VAULTSEARCH_EMBED_BATCH` | `8` | texts per ONNX run |
 | `VAULTSEARCH_EMBED_THREADS` | onnxruntime default (physical cores) | ONNX threads; set it lower to leave CPU free while indexing |
 | `VAULTSEARCH_INDEX_BATCH` | `256` | new chunks gathered across notes before embedding and writing them |
+| `VAULTSEARCH_LINK_BOOST` | off | `1` ranks notes linked to the best results a bit higher. Experimental: whether it gives better results hasn't been measured yet |
 
 ## Development
 
@@ -173,11 +181,10 @@ The technical details live in `docs/`:
 
 ## Known limitations
 
-- **Keyword search and Japanese.** SQLite's tokenizer splits on spaces, and Japanese doesn't use them, so Japanese queries rely on the semantic side of the search. That works well, but exact-match keyword hits won't show up. A trigram index would fix it.
+- **Japanese keywords match text, not dictionary words.** Japanese isn't split into words, so an exact search for 京都 also finds 東京都, which contains it. A Latin word written right after Japanese, with no space (新しいPython), is only found by keyword if the query includes the Japanese part too; the semantic side of the search doesn't have this limit.
 - **Opening notes in Obsidian** uses the `obsidian://` URL scheme, which needs the vault name in vaultsearch to match the one Obsidian knows.
 
 ## Ideas
 
-- Boost results that are linked to other strong results (`[[links]]` as a ranking signal)
-- Date filters for journal notes
+- Find out whether the link boost (`VAULTSEARCH_LINK_BOOST`) improves the results, and turn it on by default if so
 - A cross-encoder reranker over the top 20

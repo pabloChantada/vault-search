@@ -13,6 +13,7 @@ from pathlib import Path
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 
+from .errors import IndexReplacedError
 from .indexer import Indexer
 
 log = logging.getLogger("vaultsearch")
@@ -46,7 +47,11 @@ class VaultWatcher:
         self._full_sync = threading.Event()
         self._lock = threading.Lock()
         self._stop = threading.Event()
-        self._observer = Observer()
+        self.error: IndexReplacedError | None = None  # why it stopped by itself, if it did
+        # On Windows, watchdog 7.1 hands events over only once the folder has been quiet for this
+        # long. With its default (1 s), Obsidian rewriting workspace.json, or iCloud syncing, can
+        # hold every event back indefinitely.
+        self._observer = Observer(timeout=0.2)
 
     def enqueue(self, path: str, action: str) -> None:
         with self._lock:
@@ -97,5 +102,9 @@ class VaultWatcher:
                     c = self.indexer.sync_all()
                     if any(c[k] for k in ("new", "updated", "deleted")):
                         log.info("Rescan: %s", c)
+            except IndexReplacedError as e:  # it won't get better: say so once, and stop
+                log.error("%s", e)
+                self.error = e
+                self.stop()
             except Exception:  # never let the worker thread die
                 log.exception("Watcher error")
