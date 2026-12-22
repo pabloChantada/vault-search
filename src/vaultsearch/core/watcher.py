@@ -13,6 +13,7 @@ from pathlib import Path
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 
+from .errors import IndexReplacedError
 from .indexer import Indexer
 
 log = logging.getLogger("vaultsearch")
@@ -97,5 +98,8 @@ class VaultWatcher:
                     c = self.indexer.sync_all()
                     if any(c[k] for k in ("new", "updated", "deleted")):
                         log.info("Rescan: %s", c)
+            except IndexReplacedError as e:  # it won't get better: say so once, and stop
+                log.error("%s", e)
+                self.stop()
             except Exception:  # never let the worker thread die
                 log.exception("Watcher error")

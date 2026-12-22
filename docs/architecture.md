@@ -47,7 +47,7 @@ flowchart LR
 - **Several processes, one index.** The TUI and the MCP server can be open at once. Both watch the vault, but whichever indexes an edit first leaves the other nothing to do.
   - What a process holds in memory (the vectors, the link graph) is checked on each use against SQLite's `data_version`, which changes only when *another* connection commits. If it did, the ids in memory are compared with those stored, and only the chunks that differ are applied. That is enough because ids are never reused and a chunk's vector never changes.
   - Writes take SQLite's lock when they start and wait up to 5 s for another writer. Notes are parsed before that, so the other process may have deleted a chunk that this one meant to keep: the note is then indexed again.
-- **Schema changes.** Changing the embedding model or bumping `SCHEMA_VERSION` rebuilds the index from scratch.
+- **Schema changes.** Changing the embedding model or bumping `SCHEMA_VERSION` rebuilds the index from scratch. A process that still has the old one open notices, because each write first compares the `meta` table with what it was at opening: it stops writing and asks to be restarted. Versions before this check (up to schema 2) don't, so everything must be closed before updating from them.
 
 ## Search
 

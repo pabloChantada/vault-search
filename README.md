@@ -92,6 +92,12 @@ export VAULT_PATH="path\to\vault"
 
 Now `uv run vaultsearch` makes it simpler.
 
+### Updating
+
+**Quit the app and Claude Desktop first** (on Windows, also from the tray icon). Claude Desktop keeps a vaultsearch server running, and an old one would go on writing to the index the new version has just rebuilt. Then run `git pull` and `uv sync`. When the format of the index changes, the next start rebuilds it, which takes as long as the first time.
+
+If you updated with one of them open and some notes don't show up in searches, quit both, delete the index and start again. It's the file `<vault>-<hash>.db` in the `.vaultsearch` folder of your home directory (`vaultsearch status` prints the exact path), along with the `-wal` and `-shm` files next to it, if there are any. It gets rebuilt from your notes, which are never touched.
+
 ---
 
 ## The CLI

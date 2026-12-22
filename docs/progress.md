@@ -29,6 +29,14 @@ One row per change, added when its milestone closes. "Tests" holds the real resu
 | 2026-12-22 | B4b | A link graph, backlinks built on it, and an optional link boost | Backlinks missed links with a folder, and mixed up notes with the same name. A delete inside a rename could not be rolled back | Backlinks understand folders, and count only the note a link resolves to. The boost is off by default, and without it results are identical | Same run as above. Not run: real model, real vault, Windows | The comparison below | `8bc9063`, `6b8550f`, `8231064` |
 | 2026-12-22 | Shared index | The app and the MCP server follow each other's edits | Only the one that indexed an edit found it by meaning; the other needed a restart. If both wrote a note at once, a paragraph could go missing from the index until the next edit. Older than B1 | Each search applies what the other changed (~2 ms after an edit) | 238 passed, 1 skipped (needs the real model); also checked with two real processes on Linux. Not run: real model, real vault, Windows | With the app and Claude Desktop both open, edit a note and search for its new text, by meaning, in both | `bc0c514` |
 
+## Before updating from `main`
+
+1. Quit the app **and Claude Desktop** (also from the tray icon) before installing this branch. Claude Desktop runs its own vaultsearch server: an old one keeps indexing edits without the Japanese index, and the new version then takes those notes for up to date.
+2. The first start rebuilds the index (about as long as the first time).
+3. If it already happened, or some notes don't show up: quit both, delete the index and start again. It's `<vault>-<hash>.db` in `C:\Users\<you>\.vaultsearch\`, with its `-wal` and `-shm` files; `vaultsearch status` prints the path. The notes are not touched.
+
+Later changes of format are safer: an outdated process now stops writing and asks to be restarted.
+
 ## For the owner: does the link boost help?
 
 1. Create a text file **outside the repo**, for example `C:\Users\you\labels.txt`. Write each query on its own line and, indented below it, the notes that should come up:

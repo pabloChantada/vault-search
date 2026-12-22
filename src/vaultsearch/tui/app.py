@@ -27,6 +27,7 @@ from textual.widgets import Input, ListItem, Static
 
 from ..core import Config, Engine
 from ..core.dates import date_range, describe_dates, parse_dates
+from ..core.errors import IndexReplacedError
 from ..core.links import VaultFiles
 from ..core.text import query_words, snippet
 from .help import COMMANDS, WELCOME_MD
@@ -157,7 +158,11 @@ class VaultSearchApp(App):
         self.engine.start_watching()
         self.state = "indexing"
         t0 = time.perf_counter()
-        counts = self.engine.indexer.sync_all(on_progress=self._on_progress)
+        try:
+            counts = self.engine.indexer.sync_all(on_progress=self._on_progress)
+        except IndexReplacedError as e:
+            self.state = f"error: {e}"
+            return
         self.progress = ""
         self.state = "ready"
         self.call_from_thread(self.log_event, logging.INFO,
@@ -556,7 +561,11 @@ class VaultSearchApp(App):
         if not self.engine.ready.wait(30):
             return
         self.state = "rescanning"
-        counts = self.engine.indexer.sync_all(on_progress=self._on_progress)
+        try:
+            counts = self.engine.indexer.sync_all(on_progress=self._on_progress)
+        except IndexReplacedError as e:
+            self.state = f"error: {e}"
+            return
         self.progress = ""
         self.state = "ready"
         self.call_from_thread(self.log_event, logging.INFO, f"Rescan: {_describe(counts)}")

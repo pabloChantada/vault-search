@@ -6,6 +6,7 @@ import json
 import sqlite3
 import struct
 import threading
+import uuid
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -14,6 +15,7 @@ from pathlib import Path
 
 import sqlite_vec
 
+from .errors import IndexReplacedError
 from .links import LinkGraph
 from .text import WORD_RE, cjk_index_text, fold
 from .vectors import VectorIndex
@@ -115,6 +117,8 @@ class Store:
 
         IMMEDIATE takes SQLite's write lock at the start, so what a write reads can't be changed
         by another process before it commits. If another one is writing, this waits (up to 5 s).
+        If another one has rebuilt the index for its own version or model, this raises
+        IndexReplacedError: writing on would leave notes half indexed for it.
         """
         with self.lock:
             if self._in_write:
@@ -127,6 +131,7 @@ class Store:
             self._in_write = True
             try:
                 with self.db:
+                    self._check_not_replaced()
                     yield
             except BaseException:
                 self._vectors = None
@@ -134,6 +139,13 @@ class Store:
             finally:
                 self._in_write = False
                 self._links = None
+
+    def _read_meta(self) -> dict[str, str]:
+        return {r["key"]: r["value"] for r in self.db.execute("SELECT key, value FROM meta")}
+
+    def _check_not_replaced(self) -> None:
+        if self._read_meta() != self._meta:
+            raise IndexReplacedError
 
     @staticmethod
     def existing_dim(db_path: Path, model_id: str) -> int | None:
@@ -158,12 +170,13 @@ class Store:
     def _init_schema(self, model_id: str) -> None:
         with self.lock, self.db:
             self.db.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)")
-            meta = {r["key"]: r["value"] for r in self.db.execute("SELECT key, value FROM meta")}
+            meta = self._read_meta()
             wanted = {"schema": SCHEMA_VERSION, "model": model_id, "dim": str(self.dim)}
             if meta and any(meta.get(k) != v for k, v in wanted.items()):
                 # Embedding model or schema changed: rebuild from scratch
                 for t in ("vec_chunks", "chunks_cjk", "chunks_fts", "chunks", "files"):
                     self.db.execute(f"DROP TABLE IF EXISTS {t}")
+                self.db.execute("DELETE FROM meta")
             self.db.executescript(
                 f"""
                 CREATE TABLE IF NOT EXISTS files(
@@ -201,6 +214,9 @@ class Store:
             self.db.executemany(
                 "INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", list(wanted.items())
             )
+            # Tells this build of the index from a later one, even with the same settings
+            self.db.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('build', ?)", (uuid.uuid4().hex,))
+            self._meta = self._read_meta()  # see _check_not_replaced
 
     # ---------- files ----------
     def file_state(self) -> dict[str, tuple[float, int, str]]:
@@ -215,7 +231,7 @@ class Store:
             return (r["hash"], r["title"]) if r else None
 
     def touch_file(self, path: str, mtime: float, size: int) -> None:
-        with self.lock, self.db:
+        with self._writing():
             self.db.execute("UPDATE files SET mtime=?, size=? WHERE path=?", (mtime, size, path))
 
     def existing_chunks(self, path: str) -> dict[str, int]:
