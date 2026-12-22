@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
 from pathlib import Path
 
 try:  # mcp >= 2
@@ -11,7 +10,7 @@ except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP
 
 from ..core import Config, Engine
-from ..core.dates import date_range
+from ..core.dates import date_range, local_time
 from ..core.errors import IndexReplacedError
 
 
@@ -120,7 +119,7 @@ def build_server(cfg: Config) -> FastMCP:
                     "path": r["path"],
                     "title": r["title"],
                     "tags": json.loads(r["tags"]),
-                    "modified": datetime.fromtimestamp(r["mtime"]).isoformat(timespec="minutes"),
+                    "modified": local_time(r["mtime"]).isoformat(timespec="minutes"),
                 }
                 for r in rows
             ],

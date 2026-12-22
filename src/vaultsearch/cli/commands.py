@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import time
-from datetime import datetime
 
 from rich.console import Console
 from rich.padding import Padding
@@ -12,6 +11,7 @@ from rich.table import Table
 from rich.text import Text
 
 from ..core import Config, Engine
+from ..core.dates import local_time
 from ..core.errors import IndexReplacedError
 from ..core.text import query_words, snippet
 from ..theme import ACCENT, DELETED, DIM, NEW, PATH
@@ -126,7 +126,7 @@ def cmd_status(cfg: Config) -> None:
         rt.add_column(style=PATH)
         rt.add_column(style=DIM, justify="right")
         for r in recent:
-            rt.add_row(r["path"], datetime.fromtimestamp(r["mtime"]).strftime("%d %b %H:%M"))
+            rt.add_row(r["path"], local_time(r["mtime"]).strftime("%d %b %H:%M"))
         console.print(rt)
 
 

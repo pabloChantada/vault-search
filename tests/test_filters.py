@@ -168,3 +168,23 @@ def test_mcp_tools_filter_by_date(busy, monkeypatch):
     assert [r["path"] for r in call("list_notes", **november)] == ["Old/Needle.md"]
     assert "soon" in call("search_vault", query="grafos", since="soon")["error"]
     assert "soon" in call("list_notes", until="soon")["error"]
+
+
+def test_a_note_edited_before_1970_can_be_listed(busy, monkeypatch, capsys):
+    """NTFS keeps such times, and Windows can't turn them into local dates (`fromtimestamp` fails)."""
+    from vaultsearch.cli.commands import cmd_status
+    from vaultsearch.mcp_server import server
+
+    os.utime(busy.cfg.vault / "Old" / "Needle.md", (-52_056_000, -52_056_000))  # 1968-05-08, noon UTC
+    busy.indexer.sync_all()
+    monkeypatch.setattr(server, "Engine", lambda cfg: busy)
+    monkeypatch.setattr(busy, "start", lambda **kw: None)
+    result = asyncio.run(server.build_server(busy.cfg).call_tool("list_notes", {"folder": "Old"}))
+    while not hasattr(result, "text"):  # the shape depends on the mcp version
+        result = result.content if hasattr(result, "content") else result[0]
+    assert [r["modified"][:10] for r in json.loads(result.text)] == ["1968-05-08"]
+
+    monkeypatch.setattr("vaultsearch.cli.commands._open_engine", lambda *a: busy)
+    busy.store.db.execute("DELETE FROM files WHERE path != 'Old/Needle.md'")
+    cmd_status(busy.cfg)
+    assert "08 May" in capsys.readouterr().out

@@ -26,7 +26,7 @@ from textual.timer import Timer
 from textual.widgets import Input, ListItem, Static
 
 from ..core import Config, Engine
-from ..core.dates import date_range, describe_dates, parse_dates
+from ..core.dates import date_range, describe_dates, local_time, parse_dates
 from ..core.errors import IndexReplacedError
 from ..core.links import VaultFiles
 from ..core.text import query_words, snippet
@@ -553,7 +553,7 @@ class VaultSearchApp(App):
         def build() -> None:
             items: list[ListItem] = []
             for r in rows:
-                when = datetime.fromtimestamp(r["mtime"]).strftime("edited %d %b %Y, %H:%M")
+                when = local_time(r["mtime"]).strftime("edited %d %b %Y, %H:%M")
                 items.append(ResultItem(r["path"], "", f"[$ash]{when}[/]"))
             self._fill_results(items, f"{len(rows)} recent notes")
             self.action_focus_results()

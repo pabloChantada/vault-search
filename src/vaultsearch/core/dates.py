@@ -44,6 +44,16 @@ def _timestamp(day: date) -> float:
         raise ValueError(f'"{day}" is out of range.') from None
 
 
+def local_time(timestamp: float) -> datetime:
+    """`datetime.fromtimestamp`, also for times before 1970, which NTFS keeps but Windows won't convert.
+
+    Those take the UTC offset of 1 January 1970, which may be an hour off from the one in force then."""
+    try:
+        return datetime.fromtimestamp(timestamp)
+    except (OSError, OverflowError, ValueError):
+        return datetime.fromtimestamp(0) + timedelta(seconds=timestamp)
+
+
 def date_range(
     since: str | None, until: str | None, today: date | None = None
 ) -> tuple[float | None, float | None]:
