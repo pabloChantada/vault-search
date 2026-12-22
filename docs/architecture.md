@@ -86,7 +86,7 @@ Embeddings find notes by meaning ("how was I studying" finds "review routine") b
 
 **Link boost** (`VAULTSEARCH_LINK_BOOST=1`, off by default). After the fusion, a candidate gets 0.001 for each of the 5 best notes it is linked with, in either direction, up to 0.002. For scale, being first in one ranking is worth 0.0167. It only reorders candidates: a link alone never adds a result. It stays off until it proves useful on labelled queries.
 
-**The link graph** (`core/links.py`) resolves every `[[link]]` to an indexed note as Obsidian does: any case, the end of a path, and the shortest path when names repeat. It serves the boost and the backlinks of `read_note`. It's built the first time it's needed, so startup doesn't pay for it, and dropped on every write, because a new note can change where the links of others go.
+**The link graph** (`core/links.py`) resolves every `[[link]]` to an indexed note: any case or accent encoding, the end of a path, or a path relative to the note (`../`). When names repeat, the shortest path wins; Obsidian doesn't document what it does then, so it may choose another. It serves the boost and the backlinks of `read_note`. It's built the first time it's needed, so startup doesn't pay for it, and dropped on every write, because a new note can change where the links of others go.
 
 **Measuring relevance.** `scripts/eval_search.py` scores the ranking on queries labelled by hand (recall@10, MRR, nDCG@10) and compares two variants. Changes to the ranking should be judged with it, on the real model and vault.
 
@@ -106,7 +106,7 @@ Startup is part of the speed budget:
 ## The TUI
 
 - **Note reader.** It doesn't use Textual's Markdown widget, which took 250 ms to 4 s per note. `tui/reader.py` renders the note with Rich to lines in a thread, records where each heading starts, and caches the result. The app prefetches the ±5 results around the selection.
-- **Links.** Links become click actions, and are also reachable with `f` hints; `backspace` goes back. `core/links.py` resolves them the way Obsidian does.
+- **Links.** Links become click actions, and are also reachable with `f` hints; `backspace` goes back. `core/links.py` resolves them by Obsidian's usual rules (see [the link graph](#search)).
 - **Images.** Images are clickable captions, because terminal cells are too coarse for thumbnails. `tui/images.py` shows an image at full resolution in a modal screen through `textual-image`: Sixel on Windows Terminal, the Kitty protocol in Ghostty. Without either protocol, the image opens in the system viewer.
 - **Search as you type.** A search waits 80 ms after the last keystroke. Searches run in a worker thread, and stale results are dropped.
 - **Word suggestions.** As you type, `Store.suggest_words` looks up the last word's prefix in the FTS5 vocabulary (the same `fts5vocab` TEMP table that finds the common terms) and ranks the matches by how many chunks contain them. It takes ~1 ms.

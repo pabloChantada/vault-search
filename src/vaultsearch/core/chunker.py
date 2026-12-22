@@ -112,7 +112,8 @@ def parse_note(raw: str, title: str, max_chars: int = 1200) -> ParsedNote:
         fm_tags = [t.strip() for t in re.split(r"[,\s]+", fm_tags) if t.strip()]
     tags.update(str(t).lstrip("#") for t in fm_tags)
 
-    links = sorted({m.group(1).strip() for m in WIKILINK_RE.finditer(body)})
+    # In a table the alias is escaped ([[Kanji\|k]]), and the backslash isn't part of the name
+    links = sorted({m.group(1).strip().rstrip("\\") for m in WIKILINK_RE.finditer(body)})
 
     # Walk line by line, respecting code fences (a '#' inside one is not a heading)
     sections: list[tuple[str, list[str]]] = []

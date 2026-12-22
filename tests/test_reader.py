@@ -3,7 +3,7 @@ import os
 
 from vaultsearch.core.links import VaultFiles
 from vaultsearch.theme import NIGHT, PAPER
-from vaultsearch.tui.reader import RenderCache, render, render_note, split_sections
+from vaultsearch.tui.reader import RenderCache, prepare, render, render_note, split_sections
 
 NOTE = """\
 Intro line.
@@ -119,3 +119,14 @@ def test_unreadable_note_shows_a_message_and_is_not_cached(tmp_path):
     cache = RenderCache()
     page = cache.load(tmp_path / "gone.md", 40, "washi", PAPER, False)
     assert "Could not read" in "".join(s.text for s in page.lines)
+
+
+def test_links_inside_a_table_resolve(tmp_path):
+    (tmp_path / "a").mkdir()
+    for name in ("K.md", "a/from.md", "pic.png"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+    raw = "| a | b | c |\n|---|---|---|\n| [[K#N5\\|kan]] | [[../K]] | ![[pic.png\\|300]] |\n"
+    _, targets = prepare(raw, tmp_path / "a" / "from.md", VaultFiles(tmp_path))
+    assert [(t.kind, t.label, t.heading) for t in targets] == [
+        ("note", "kan", "N5"), ("note", "../K", ""), ("image", "▣ pic.png", "")]
+    assert {t.path for t in targets} == {tmp_path / "K.md", tmp_path / "pic.png"}

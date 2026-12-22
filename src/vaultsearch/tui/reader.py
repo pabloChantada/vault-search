@@ -108,13 +108,14 @@ def prepare(raw: str, note: Path | None, files: VaultFiles | None) -> tuple[str,
         if not parts:
             return m.group(0)
         embed, name, heading, alias = parts.groups()
-        name, heading = name.strip(), (heading or "").strip()
+        # In a table the alias is escaped: [[Kanji\|k]]
+        name, heading = name.strip().rstrip("\\"), (heading or "").strip().rstrip("\\")
         if embed and Path(name).suffix.lower() in IMAGE_EXTS:
-            return add(_image_target(files.resolve(name) if files else None, name))
+            return add(_image_target(files.resolve(name, source=note) if files else None, name))
         label = alias or (f"{name} › {heading}" if name and heading else name or heading)
         if not name:  # [[#Heading]]: a section of this very note
             return add(Target("note", label, note, heading))
-        found = files.note(name) if files else None
+        found = files.note(name, note) if files else None
         return add(Target("note", label, found, heading) if found else Target("missing", label))
 
     def md_image(m: re.Match) -> str:

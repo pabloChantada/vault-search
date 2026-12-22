@@ -9,7 +9,7 @@ from vaultsearch.core.links import LinkGraph
 
 
 # ---------- the graph itself ----------
-def test_links_resolve_like_obsidian():
+def test_links_resolve_to_indexed_notes():
     g = LinkGraph([
         ("Kanji.md", []),
         ("Japanese/Kanji.md", []),
