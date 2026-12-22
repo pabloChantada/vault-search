@@ -46,7 +46,9 @@ def _note_filter(
     """
     where: list[str] = []
     params: list[str | float] = []
-    if folder and (folder := folder.strip("/")):
+    # Stored paths use "/"; on Windows folders are often written or pasted with "\", which
+    # Obsidian doesn't allow in names
+    if folder and (folder := folder.replace("\\", "/").strip("/")):
         # Not LIKE: it only ignores case in ASCII, and gives % and _ a meaning
         where.append("instr(py_lower(f.path), ?) = 1")
         params.append(folder.lower() + "/")

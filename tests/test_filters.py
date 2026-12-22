@@ -84,6 +84,16 @@ def test_folder_case_does_not_matter_beyond_ascii(busy):
         assert [r["path"] for r in busy.store.list_files(folder, 10)] == ["Árbol/n.md"]
 
 
+def test_folders_can_be_written_with_backslashes(busy):
+    """As Windows writes paths, and as they are copied from Explorer."""
+    (busy.cfg.vault / "Old" / "Sub").mkdir()
+    (busy.cfg.vault / "Old" / "Sub" / "n.md").write_text("grafos\n", encoding="utf-8")
+    busy.indexer.sync_all()
+    for folder in ("Old\\Sub", "old\\sub\\", "\\Old\\Sub"):
+        assert paths(busy, "grafos", folder=folder) == ["Old/Sub/n.md"]
+        assert [r["path"] for r in busy.store.list_files(folder, 10)] == ["Old/Sub/n.md"]
+
+
 def test_days_are_inclusive_and_text_searches_keep_relevance_order(busy):
     assert paths(busy, "grafos", since="2026-11-18", limit=200, until="2026-12-01").count("Old/Needle.md") == 0
     best = busy.cfg.vault / "Grafos 5.md"
