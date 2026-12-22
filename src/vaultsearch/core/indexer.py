@@ -38,6 +38,16 @@ class Indexer:
     def rel(self, abs_path: Path | str) -> str:
         return Path(abs_path).resolve().relative_to(self.cfg.vault).as_posix()
 
+    def _old_rel(self, abs_path: Path | str) -> str:
+        """`rel` for a path that was just renamed away, taken as written.
+
+        Resolving it would find the new name when only the case changed (Note.md → note.md), on
+        file systems that ignore case (Windows, macOS). A path that is gone has no symlink to resolve."""
+        try:
+            return Path(abs_path).relative_to(self.cfg.vault).as_posix()
+        except ValueError:
+            return self.rel(abs_path)
+
     def is_note(self, abs_path: Path | str) -> bool:
         p = Path(abs_path)
         if p.suffix.lower() != ".md":
@@ -139,8 +149,8 @@ class Indexer:
     def move_file(self, src: Path | str, dest: Path | str) -> None:
         src_note, dest_note = self.is_note(src), self.is_note(dest)
         if src_note and dest_note:
-            if self.store.rename_file(self.rel(src), self.rel(dest)):
-                log.info("Renamed %s → %s", self.rel(src), self.rel(dest))
+            if self.store.rename_file(self._old_rel(src), self.rel(dest)):
+                log.info("Renamed %s → %s", self._old_rel(src), self.rel(dest))
             self.index_file(Path(dest))  # refreshes the title, and the content if it changed too
         elif src_note:
             self.remove_file(src)

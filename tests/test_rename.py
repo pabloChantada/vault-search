@@ -135,3 +135,16 @@ def test_a_link_to_a_note_does_not_look_like_a_rename(indexed):
     for _ in range(2):
         assert indexed.indexer.sync_all()["updated"] == 0
     assert row(indexed, "Target.md")["title"] == "Target"
+
+
+def test_a_rename_that_only_changes_case(indexed):
+    """On Windows and macOS `Note.md` still opens after it became `note.md`, so it seems to exist."""
+    note = add(indexed, "Zanahoria")
+    ids = set(indexed.store.existing_chunks("Zanahoria.md").values())
+    _, embedded = rename(indexed, note, "zanahoria")
+
+    assert embedded == []
+    assert [n["path"] for n in indexed.store.notes()].count("zanahoria.md") == 1
+    assert row(indexed, "Zanahoria.md") is None
+    assert row(indexed, "zanahoria.md")["title"] == "zanahoria"
+    assert set(indexed.store.existing_chunks("zanahoria.md").values()) == ids
