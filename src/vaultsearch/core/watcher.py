@@ -48,7 +48,10 @@ class VaultWatcher:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self.error: IndexReplacedError | None = None  # why it stopped by itself, if it did
-        self._observer = Observer()
+        # On Windows, watchdog 7.1 hands events over only once the folder has been quiet for this
+        # long. With its default (1 s), Obsidian rewriting workspace.json, or iCloud syncing, can
+        # hold every event back indefinitely.
+        self._observer = Observer(timeout=0.2)
 
     def enqueue(self, path: str, action: str) -> None:
         with self._lock:
