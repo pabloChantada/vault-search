@@ -20,6 +20,7 @@ One row per change, added when its milestone closes. "Tests" holds the real resu
 | Date | Milestone | Change | Before | After | Tests | What the owner should try | Commit |
 |---|---|---|---|---|---|---|---|
 | 2026-12-22 | B1 | Exact keyword search for Japanese (`chunks_cjk`, schema 3) | A Japanese word was found by keyword only at the start of a run of text | Words of 1, 2 or more characters match anywhere, alone or mixed with Spanish/English; result excerpts highlight them | 108 passed, 1 skipped (needs the real model); baseline 89 passed, 1 skipped. Not run: real model, real vault, Windows | Open the app (the first start rebuilds the whole index once, ~80 s or more), then search 雨, 漢字, 日本語の勉強 and a mixed query | `e987fdf` |
+| 2026-12-22 | B1, after an independent review | Japanese and Latin matches are ranked separately | In mixed queries, Spanish matches could push out every Japanese one ("京都 viaje", "京都 de"); this was a regression of `e987fdf`. A broken character (lone surrogate) in a query raised an error, also before B1 | Both scripts reach the top results, and a note with both comes first. Spanish/English results still identical to before B1 | 122 passed, 1 skipped (needs the real model). 4 new tests, all seen failing on the old code | Search a Japanese word together with a Spanish one | `6a18d0c` |
 | 2026-12-22 | B2 | Renames refresh the note's title, headings, keywords and `created` | They stayed as before the rename until the note was edited | Updated within seconds, with nothing re-embedded; if the file was locked, the next rescan finishes it | 118 passed, 1 skipped (needs the real model). Not run: real model, real vault, Windows, iCloud | With the app open, rename a note in Obsidian, wait ~3 s and search for the new title | `cd19342` |
 
 ## Decisions
@@ -37,6 +38,8 @@ Found by reading the code at `625e83a`, not by running it:
 - `backlinks` compares raw link text, so it misses links that include a folder.
 - `scripts/bench_search.py` measures speed only. Nothing measures relevance yet, so B4 starts there. About 40 labelled queries are needed, and they stay out of the repo.
 - SQLite's trigram tokenizer cannot match queries under 3 characters, so B1 uses a separate FTS5 table with one character per token.
+- BM25 scores from two FTS5 tables can't be added or compared: rarity is measured within each table. Fuse rankings instead.
+- The hash embedder only sees words between spaces, so it can't judge hybrid results for Japanese. Check those with the real model.
 - Python's `\w` includes `_` but FTS5 treats it as a separator, and FTS5 keeps カ and ガ apart while `text.fold` does not. Watch both when comparing text with indexed terms.
 - In containers, benchmark with `OPENBLAS_NUM_THREADS=1`: threaded KNN added up to 8 ms of noise.
 - To check on Windows: whether iCloud sync changes the modification time of notes.
