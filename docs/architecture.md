@@ -43,7 +43,7 @@ flowchart LR
   - `_prepare` parses and diffs each note.
   - `_flush` gathers new chunks across many notes, sorts them by length and embeds them in one call. Each ONNX batch is padded to its longest text, so sorting keeps the padding low. It then writes them with `Store.write_notes`, one transaction per batch.
 - **Watching.** watchdog events are debounced for 2 s. Cloud-synced folders (iCloud, OneDrive) don't always fire events, so the watcher also does a full rescan every 10 minutes. The rescan only compares modification times, so it costs almost nothing.
-- **Storage.** A single SQLite file holds the notes, the chunks, an FTS5 keyword index (`unicode61`, diacritics removed) and the sqlite-vec vectors (cosine). It lives outside the vault, in `~/.vaultsearch/`. A database inside an iCloud or OneDrive folder would get synced mid-write and eventually corrupted.
+- **Storage.** A single SQLite file holds the notes, the chunks, an FTS5 keyword index (`unicode61`, diacritics removed), a second one for Japanese (see [Search](#search)) and the sqlite-vec vectors (cosine). It lives outside the vault, in `~/.vaultsearch/`. A database inside an iCloud or OneDrive folder would get synced mid-write and eventually corrupted.
 - **Schema changes.** Changing the embedding model or bumping `SCHEMA_VERSION` rebuilds the index from scratch.
 
 ## Search
@@ -54,6 +54,14 @@ A query runs two searches and merges their rankings.
 
 - Every word becomes a quoted prefix match, ORed with the others. The prefix stands in for stemming: "árbol" finds "árboles".
 - Words found in more than 20% of the chunks are left out ("de", "the"...). Their IDF is close to 0, so they barely move the ranking, but FTS5 would still have to score every row they match. The list comes from the index itself, through a `fts5vocab` TEMP table, so it works in any language without a stopword list.
+
+**Japanese keywords** (`chunks_cjk`, a second FTS5 table):
+
+- `unicode61` splits on spaces and punctuation, so it indexes a whole run of Japanese as one term. `chunks_cjk` holds only the words that contain Japanese, with one character per token, and each word of the query is a phrase of its characters: "漢字" becomes `"漢 字"`. One kanji or ten, a word matches only where its characters appear together, in order. A marker between words stops a phrase from matching across punctuation ("東京。都市" doesn't contain "京都").
+- A query like "日本語の勉強" also searches for the kanji and katakana words inside it ("日本語", "勉強"), as few notes have the exact run. Single kanji inside a longer word are left out: the 食 of "食べる" would find "食事".
+- Both sides are normalised (NFKC), so half-width katakana and decomposed kana match. カ and ガ stay different letters.
+- A chunk's score is the sum of its BM25 in both tables, so the keyword side is still one ranking for the fusion.
+- **Why not a trigram index:** it can't match queries under 3 characters, and many Japanese words have 1 or 2. **Why a separate table:** spelling out Japanese inside `chunks_fts` would change the length of every mixed chunk, and with it the scores of Spanish and English searches, and would remove Japanese from the suggestions' vocabulary.
 
 **KNN over the embeddings** (`core/vectors.py`):
 

@@ -39,6 +39,23 @@ What it shows:
 - **Prefix matching is kept on purpose.** Prefix matching only the last word would have been just as fast, but it changed up to 12 of the top 30 results: the prefix is what lets "árbol" find "árboles".
 - **A search costs less than a keystroke now**, so the TUI waits only 80 ms after you stop typing (it used to wait 250 ms). Embedding the query is most of what's left, and it already runs inside onnxruntime.
 
+### Japanese keyword index
+
+> These numbers come from a Linux container, not from the laptop and vault used in the rest of this page: a synthetic vault (430 notes, 6,450 chunks, a third of the notes with Japanese), the `hash` embedder and one BLAS thread. Only compare them with each other.
+
+Median of 5 runs, 30 repeats per query:
+
+| p50 / p95, ms | before | with `chunks_cjk` |
+| --- | --: | --: |
+| default queries, total | 3.5 / 9.8 | 3.7 / 10.0 |
+| default queries, BM25 | 1.9 / 7.7 | 2.1 / 8.3 |
+| 10 Japanese and mixed queries, total | 1.1 / 2.0 | 2.2 / 4.8 |
+| 10 Japanese and mixed queries, BM25 | 0.1 / 0.5 | 0.6 / 3.2 |
+
+- **Spanish and English searches do the same work as before.** For 18 queries, the chunks and their BM25 scores are identical.
+- **Japanese searches cost about 1 ms more**, because they now find chunks to score. Before, they found almost none.
+- **Indexing:** SQLite writes went from 0.38 to 0.55 s for the whole vault (median of 7 builds), and the file grew by 4.5%. Embedding with the real model takes far longer than either.
+
 ## Startup
 
 Measured from launch, with the model already downloaded:

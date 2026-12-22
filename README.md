@@ -173,7 +173,7 @@ The technical details live in `docs/`:
 
 ## Known limitations
 
-- **Keyword search and Japanese.** SQLite's tokenizer splits on spaces, and Japanese doesn't use them, so Japanese queries rely on the semantic side of the search. That works well, but exact-match keyword hits won't show up. A trigram index would fix it.
+- **Japanese keywords match text, not dictionary words.** Japanese isn't split into words, so an exact search for 京都 also finds 東京都, which contains it. A Latin word written right after Japanese, with no space (新しいPython), is only found by keyword if the query includes the Japanese part too; the semantic side of the search doesn't have this limit.
 - **Opening notes in Obsidian** uses the `obsidian://` URL scheme, which needs the vault name in vaultsearch to match the one Obsidian knows.
 
 ## Ideas
