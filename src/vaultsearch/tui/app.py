@@ -328,7 +328,11 @@ class VaultSearchApp(App):
         semantic = searcher.semantic
         since, until = self.dates or (None, None)
         t0 = time.perf_counter()
-        hits = searcher.search(query, limit=30, folder=self.folder, tag=self.tag, since=since, until=until)
+        try:
+            hits = searcher.search(query, limit=30, folder=self.folder, tag=self.tag, since=since, until=until)
+        except IndexReplacedError as e:
+            self.state = f"error: {e}"
+            return
         self.call_from_thread(self._show_hits, query, hits, (time.perf_counter() - t0) * 1000, semantic)
 
     def _show_hits(self, query: str, hits: list[Hit], ms: float, semantic: bool = True) -> None:

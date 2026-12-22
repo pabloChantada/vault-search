@@ -12,6 +12,7 @@ except ImportError:  # mcp 1.x
 
 from ..core import Config, Engine
 from ..core.dates import date_range
+from ..core.errors import IndexReplacedError
 
 
 def build_server(cfg: Config) -> FastMCP:
@@ -60,7 +61,7 @@ def build_server(cfg: Config) -> FastMCP:
             hits = engine.searcher.search(
                 query, limit=max(1, min(limit, 30)), folder=folder, tag=tag, since=since, until=until
             )
-        except ValueError as e:  # a date it can't read
+        except (ValueError, IndexReplacedError) as e:  # a date it can't read, or an outdated server
             return json.dumps({"error": str(e)}, ensure_ascii=False)
         out = {"results": [h.as_dict() for h in hits]}
         if not engine.synced.is_set():

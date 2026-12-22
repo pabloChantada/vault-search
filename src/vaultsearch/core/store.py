@@ -372,8 +372,11 @@ class Store:
         return self.db.execute("PRAGMA data_version").fetchone()[0]
 
     def _current_vectors(self) -> VectorIndex:
-        """The in-memory vectors, loaded if needed and in step with what others have written."""
+        """The in-memory vectors, loaded if needed and in step with what others have written.
+        IndexReplacedError if another process has rebuilt the index: its chunk ids start again."""
         version = self._data_version()  # before reading: a later commit then shows as another version
+        if self._vectors is None or version != self._vectors_version:
+            self._check_not_replaced()
         if self._vectors is None:
             self._vectors = self._load_vectors()
         elif version != self._vectors_version:
