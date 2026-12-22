@@ -82,6 +82,20 @@ Median of 5 runs, 30 repeats per query:
 
 Building the link graph takes ~7 ms, once after each write and only if something needs it. To measure the boost on your own vault, set `VAULTSEARCH_LINK_BOOST=1` before running `bench_search.py`.
 
+### Edits indexed by another process
+
+> Container numbers, as above: the synthetic vault without the added links, and a second process indexing the edits. Median of 3 runs.
+
+| | ms |
+| --- | --: |
+| search with no outside changes, p50 / p95, before | 2.6 / 9.5 |
+| search with no outside changes, p50 / p95, now | 2.7 / 7.7 |
+| first KNN after another process indexed one edit | 2.0 |
+| the same, after 256 new chunks | 8.6 |
+| loading every vector again, for comparison | 41.8 |
+
+The check itself costs microseconds: the difference between the first two rows is noise.
+
 To measure filters on your own vault, pass `--folder`, `--tag`, `--since` or `--until` to `bench_search.py`.
 
 ## Startup

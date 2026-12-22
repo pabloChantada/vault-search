@@ -44,6 +44,9 @@ flowchart LR
   - `_flush` gathers new chunks across many notes, sorts them by length and embeds them in one call. Each ONNX batch is padded to its longest text, so sorting keeps the padding low. It then writes them with `Store.write_notes`, one transaction per batch.
 - **Watching.** watchdog events are debounced for 2 s. Cloud-synced folders (iCloud, OneDrive) don't always fire events, so the watcher also does a full rescan every 10 minutes. The rescan only compares modification times, sizes and titles, so it costs almost nothing.
 - **Storage.** A single SQLite file holds the notes, the chunks, an FTS5 keyword index (`unicode61`, diacritics removed), a second one for Japanese (see [Search](#search)) and the sqlite-vec vectors (cosine). It lives outside the vault, in `~/.vaultsearch/`. A database inside an iCloud or OneDrive folder would get synced mid-write and eventually corrupted.
+- **Several processes, one index.** The TUI and the MCP server can be open at once. Both watch the vault, but whichever indexes an edit first leaves the other nothing to do.
+  - What a process holds in memory (the vectors, the link graph) is checked on each use against SQLite's `data_version`, which changes only when *another* connection commits. If it did, the ids in memory are compared with those stored, and only the chunks that differ are applied. That is enough because ids are never reused and a chunk's vector never changes.
+  - Writes take SQLite's lock when they start and wait up to 5 s for another writer. Notes are parsed before that, so the other process may have deleted a chunk that this one meant to keep: the note is then indexed again.
 - **Schema changes.** Changing the embedding model or bumping `SCHEMA_VERSION` rebuilds the index from scratch.
 
 ## Search
