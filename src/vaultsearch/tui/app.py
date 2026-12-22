@@ -196,12 +196,18 @@ class VaultSearchApp(App):
 
     # ---------- status line ----------
     def _refresh_status(self) -> None:
-        if isinstance(self.screen, ImageScreen):
+        if not self.is_running:
+            return
+        screen = self.screen
+        if isinstance(screen, ImageScreen):
             # Textual repaints the top screen wherever the one below changes, and a Sixel image
             # is redrawn from blank on every repaint: ticking here made it flicker. The status
             # catches up on the next tick after the image closes.
             return
-        seal = self.query_one("#seal", Static)
+        seal = next(iter(screen.query("#seal")), None)
+        status = next(iter(screen.query("#status")), None)
+        if seal is None or status is None:
+            return
         seal.set_class(self.state != "ready", "busy")
         if self.state == "ready":
             left = escape(self.summary) if self.summary else self._note_count()
@@ -212,7 +218,7 @@ class VaultSearchApp(App):
         if self._last_event and time.monotonic() - self._last_event[0] < _EVENT_SHOWN_S:
             _, text, problem = self._last_event
             left += f"   [{'$seal' if problem else '$moss'}]{escape(text)}[/]"
-        self.query_one("#status", Static).update(left)
+        status.update(left)
 
     def _note_count(self) -> str:
         if not self.engine.store:

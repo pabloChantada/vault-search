@@ -82,6 +82,7 @@ def test_the_app_ticking_underneath_does_not_redraw_the_image(vault, tmp_path, m
     still (status line, watcher events) while an image is up."""
     import logging
 
+    from textual.screen import Screen
     from textual_image.widget import sixel
 
     from vaultsearch.core import Config
@@ -110,7 +111,16 @@ def test_the_app_ticking_underneath_does_not_redraw_the_image(vault, tmp_path, m
             await pilot.pause(2.2)  # two ticks of the status line
             assert len(draws) == settled
             await pilot.press("escape")
+            for _ in range(20):
+                if any("Indexed" in e for e in app.events):
+                    break
+                await pilot.pause(0.05)
             assert any("Indexed" in e for e in app.events)  # held back from the screen, not lost
+            await pilot.app.push_screen(Screen())
+            app._refresh_status()
+            await pilot.app.pop_screen()
+
+        app._refresh_status()
 
     asyncio.run(scenario())
 
