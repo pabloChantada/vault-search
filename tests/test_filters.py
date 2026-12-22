@@ -73,6 +73,17 @@ def test_folder_names_are_taken_literally(busy):
     assert [r["path"] for r in busy.store.list_files("a_b", 10)] == ["a_b/n.md"]
 
 
+def test_folder_case_does_not_matter_beyond_ascii(busy):
+    vault = busy.cfg.vault
+    for name in ("Árbol", "Árboles"):
+        (vault / name).mkdir()
+        (vault / name / "n.md").write_text("grafos\n", encoding="utf-8")
+    busy.indexer.sync_all()
+    for folder in ("árbol", "ÁRBOL/", "Árbol"):
+        assert paths(busy, "grafos", folder=folder) == ["Árbol/n.md"]
+        assert [r["path"] for r in busy.store.list_files(folder, 10)] == ["Árbol/n.md"]
+
+
 def test_days_are_inclusive_and_text_searches_keep_relevance_order(busy):
     assert paths(busy, "grafos", since="2026-11-18", limit=200, until="2026-12-01").count("Old/Needle.md") == 0
     best = busy.cfg.vault / "Grafos 5.md"
@@ -117,6 +128,16 @@ def test_cli_filters_by_date(busy, capsys):
         main(["--vault", str(busy.cfg.vault), "search", "grafos", "--since", "soon"])
     assert e.value.code == 2
     assert "soon" in capsys.readouterr().err
+
+
+def test_cli_prompt_keeps_the_dates_it_started_with(busy, monkeypatch):
+    from vaultsearch.cli import commands, main
+
+    seen = {}
+    monkeypatch.setattr(commands, "cmd_search", lambda *a, **kw: seen.update(kw))
+    today = f"{datetime.now():%Y-%m-%d}"
+    main.main(["--vault", str(busy.cfg.vault), "search", "--since", "today", "--until", today])
+    assert (seen["since"], seen["until"]) == (today, today)  # or it would fail after midnight
 
 
 def test_mcp_tools_filter_by_date(busy, monkeypatch):

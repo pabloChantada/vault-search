@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import sqlite3
 import struct
 import threading
@@ -38,14 +37,14 @@ def _note_filter(
 ) -> tuple[str, list[str | float]]:
     """A WHERE clause over `files f`, with its parameters, for the filters that are set.
 
-    `folder` includes its subfolders. `since` and `until` bound the last edit: [since, until).
+    `folder` includes its subfolders, and matches in any case. `since` and `until` bound the last edit: [since, until).
     """
     where: list[str] = []
     params: list[str | float] = []
     if folder and (folder := folder.strip("/")):
-        literal = re.sub(r"([\\%_])", r"\\\1", folder)  # no wildcards in a folder's name
-        where.append(r"f.path LIKE ? ESCAPE '\'")
-        params.append(literal + "/%")
+        # Not LIKE: it only ignores case in ASCII, and gives % and _ a meaning
+        where.append("instr(py_lower(f.path), ?) = 1")
+        params.append(folder.lower() + "/")
     if tag and (tag := tag.lstrip("#")):
         where.append("EXISTS (SELECT 1 FROM json_each(f.tags) WHERE py_lower(value) = ?)")
         params.append(tag.lower())
@@ -82,7 +81,7 @@ class Store:
         self.db.enable_load_extension(True)
         sqlite_vec.load(self.db)
         self.db.enable_load_extension(False)
-        # SQLite's lower() only knows ASCII, and tags may have accents
+        # SQLite's lower() only knows ASCII, and tags and folders may have accents
         self.db.create_function("py_lower", 1, str.lower, deterministic=True)
         self.db.execute("PRAGMA journal_mode=WAL")
         # With WAL, NORMAL only skips the fsync on each commit: a power cut can lose the last

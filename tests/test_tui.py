@@ -1,7 +1,7 @@
 """Drives the Textual app headlessly."""
 import asyncio
 import os
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 
@@ -349,6 +349,65 @@ def test_tui_recent_respects_the_whole_scope(cfg):
             app.run_command("/recent")
             await pilot.pause(0.6)
             assert [c.path for c in app.query_one("#results", ResultList).children] == ["Journal/2026-11-17.md"]
+            await pilot.press("ctrl+q")
+
+    asyncio.run(scenario())
+
+
+def test_tui_clearing_the_scope_refreshes_the_listing(cfg, vault):
+    _edited(vault / "Long.md", 2026, 1, 1)
+
+    async def scenario():
+        app = VaultSearchApp(cfg)
+        async with app.run_test(size=(140, 44)) as pilot:
+            await _ready(app, pilot)
+
+            def shown():
+                return {getattr(c, "path", None) for c in app.query_one("#results", ResultList).children}
+
+            app.run_command("/date 2026-01-01")  # no search yet: it lists the notes of that day
+            await pilot.pause(0.6)
+            assert shown() == {"Long.md"}
+            app.clear_scope()
+            await pilot.pause(0.6)
+            assert len(shown()) == 3
+
+            await pilot.press("escape", *"weather")
+            await pilot.pause(0.8)
+            app.run_command("/recent 2")
+            await pilot.pause(0.6)
+            app.run_command("/folder Japanese")  # the listing is on screen, not the search before it
+            await pilot.pause(0.6)
+            assert shown() == {"Japanese/Kanji.md"} and "recent" in app.summary
+            await pilot.press("ctrl+q")
+
+    asyncio.run(scenario())
+
+
+def test_tui_survives_midnight_with_a_range_of_dates(cfg, monkeypatch):
+    from vaultsearch.core import dates
+
+    class Clock(date):
+        now = date(2026, 12, 22)
+
+        @classmethod
+        def today(cls):
+            return cls.now
+
+    monkeypatch.setattr(dates, "date", Clock)
+
+    async def scenario():
+        app = VaultSearchApp(cfg)
+        async with app.run_test(size=(140, 44)) as pilot:
+            await _ready(app, pilot)
+            app.run_command("/date today 2026-12-22")
+            await pilot.pause(0.3)
+            Clock.now = date(2026, 12, 23)
+            app.run_command("/recent")
+            await pilot.pause(0.5)
+            await pilot.press("escape", *"kanji")
+            await pilot.pause(0.8)
+            assert app.is_running and app.dates == ("2026-12-22", "2026-12-22")
             await pilot.press("ctrl+q")
 
     asyncio.run(scenario())

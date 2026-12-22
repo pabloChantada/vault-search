@@ -58,10 +58,13 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     cmd = args.cmd or "ui"
     if cmd == "search":
-        from ..core.dates import date_range
+        from ..core.dates import date_range, fix_date
 
         try:
-            date_range(args.since, args.until)  # complain now, not after loading the model
+            # Complain now, not after loading the model. And the prompt may stay open past
+            # midnight, when a range like "today" until a date could end before it starts.
+            args.since, args.until = fix_date(args.since), fix_date(args.until)
+            date_range(args.since, args.until)
         except ValueError as e:
             parser.error(str(e))
     _setup_logging(cmd, args.verbose)

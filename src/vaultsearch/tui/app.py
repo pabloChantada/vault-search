@@ -87,12 +87,13 @@ class VaultSearchApp(App):
         self.progress = ""
         self.folder: str | None = None
         self.tag: str | None = None
-        self.dates: tuple[str, str | None] | None = None  # (since, until) as typed: "7d" moves with the days
+        self.dates: tuple[str | None, str | None] | None = None  # (since, until), see parse_dates
         self.summary = ""  # "12 results, 8 ms"
         self.events: deque[str] = deque(maxlen=300)
         self._last_event: tuple[float, str, bool] | None = None  # (when, text, is_problem)
         self._debounce: Timer | None = None
         self._last_query = ""
+        self._listing = 0  # how many recent notes were asked for, while they are what's on screen
         self._map_busy = False
         self._map_stop = threading.Event()  # stops the map warm-up thread
         self._items: list[ListItem] = []  # what the results list holds now (see _on_highlighted)
@@ -314,7 +315,7 @@ class VaultSearchApp(App):
 
     @work(thread=True, exclusive=True, group="search")
     def run_search(self, query: str) -> None:
-        self._last_query = query
+        self._last_query, self._listing = query, 0
         if not self.engine.keywords_ready.wait(0.05):
             self.summary = "opening the index…"
             return  # boot() re-runs the last query once it can
@@ -492,7 +493,9 @@ class VaultSearchApp(App):
 
     def _scope_changed(self) -> None:
         self._refresh_scope()
-        if self._last_query:
+        if self._listing:
+            self.show_recent(self._listing)
+        elif self._last_query:
             self.run_search(self._last_query)
 
     def run_command(self, raw: str) -> None:
@@ -527,11 +530,12 @@ class VaultSearchApp(App):
             self._ask(f"/date {text}")  # to correct it
             return
         self._scope_changed()
-        if self.dates and not self._last_query:
+        if self.dates and not self._last_query and not self._listing:
             self.show_recent(30)  # a date is a question on its own: what did I edit then?
 
     @work(thread=True, group="recent")
     def show_recent(self, n: int) -> None:
+        self._listing = n
         if not self.engine.ready.wait(30):
             return
         start, end = date_range(*(self.dates or (None, None)))

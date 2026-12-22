@@ -61,24 +61,47 @@ def date_range(
     return start, end
 
 
-def parse_dates(text: str) -> tuple[str, str | None]:
-    """(since, until) from what follows /date: one date ("2026-11" is that month, "7d" the
-    last 7 days) or two. Raises ValueError as `date_range` does."""
-    words = text.lower().replace("..", " ").split()
-    if len(words) == 1:
-        since, until = words[0], None if _AGO_RE.fullmatch(words[0]) else words[0]
-    elif len(words) == 2:
-        since, until = words
+def fix_date(text: str | None, today: date | None = None) -> str | None:
+    """`text`, with "today", "7d" and the like turned into the day they mean now, for a filter
+    that is kept for a while. Raises ValueError for a date it can't read."""
+    text = (text or "").strip().lower()
+    if not text or _CALENDAR_RE.fullmatch(text):
+        return text or None
+    return _period(text, today or date.today())[0].isoformat()
+
+
+def parse_dates(text: str, today: date | None = None) -> tuple[str | None, str | None]:
+    """(since, until) from what follows /date. Raises ValueError as `date_range` does.
+
+    One date is that period, and moves on with the days: "2026-11" is that month, "today" is
+    always today, "7d" the last 7 days. Two dates, or one with ".." before or after it, are a
+    range, fixed when it is typed: "today 2026-12-22" would end before it starts a day later.
+    """
+    text = text.strip().lower()
+    since: str | None
+    until: str | None
+    if ".." in text:
+        since, until = (side.strip() for side in text.split("..", 1))
     else:
-        raise ValueError(f"Give one date or two: {ACCEPTED}.")
-    date_range(since, until)
-    return since, until
+        since, _, until = (part.strip() for part in text.partition(" "))
+    if ".." in text or until:
+        since, until = fix_date(since, today), fix_date(until, today)
+    elif not _AGO_RE.fullmatch(since):
+        until = since
+    if not since and not until:
+        raise ValueError(f"Give a date: {ACCEPTED}.")
+    date_range(since, until, today)
+    return since or None, until or None
 
 
-def describe_dates(since: str, until: str | None) -> str:
+def describe_dates(since: str | None, until: str | None) -> str:
     """What `parse_dates` returned, in words: "edited in 2026-11"."""
+    if since is None:
+        return f"edited until {until}"
     if until is None:
-        n, unit = since[:-1], {"d": "day", "w": "week"}[since[-1]]
+        if not (m := _AGO_RE.fullmatch(since)):
+            return f"edited since {since}"
+        n, unit = m[1], {"d": "day", "w": "week"}[m[2]]
         return f"edited in the last {unit}" if n == "1" else f"edited in the last {n} {unit}s"
     if since != until:
         return f"edited from {since} to {until}"
