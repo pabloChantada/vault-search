@@ -129,7 +129,8 @@ def cmd_status(cfg: Config) -> None:
         console.print(rt)
 
 
-def cmd_search(cfg: Config, query: str | None, limit: int, folder: str | None, tag: str | None, sync: bool) -> None:
+def cmd_search(cfg: Config, query: str | None, limit: int, folder: str | None, tag: str | None, sync: bool,
+               since: str | None = None, until: str | None = None) -> None:
     engine = _open_engine(cfg)
     if sync:
         counts, _ = _sync_with_progress(engine, "Updating index")
@@ -138,7 +139,7 @@ def cmd_search(cfg: Config, query: str | None, limit: int, folder: str | None, t
 
     def run(q: str) -> None:
         t0 = time.perf_counter()
-        hits = engine.searcher.search(q, limit=limit, folder=folder, tag=tag)
+        hits = engine.searcher.search(q, limit=limit, folder=folder, tag=tag, since=since, until=until)
         _print_hits(hits, q, (time.perf_counter() - t0) * 1000)
 
     if query:

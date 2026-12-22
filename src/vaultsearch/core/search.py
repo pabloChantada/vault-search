@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
+from .dates import date_range
 from .embedder import Embedder
 from .store import Store
 from .text import ends_in_cjk, fold, spell_out, split_query
@@ -66,8 +67,30 @@ class Searcher:
     def semantic(self) -> bool:
         return self.embedder is not None
 
-    def search(self, query: str, limit: int = 8, folder: str | None = None, tag: str | None = None) -> list[Hit]:
-        pool = max(limit * 5, 40) if (folder or tag) else max(limit * 3, 20)
+    def search(
+        self,
+        query: str,
+        limit: int = 8,
+        folder: str | None = None,
+        tag: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+    ) -> list[Hit]:
+        """The best chunks for `query`, among the notes that pass every filter.
+
+        `since` and `until` are dates as `core/dates.py` reads them, both inclusive, about the
+        note's last edit; ValueError if one can't be read.
+        """
+        start, end = date_range(since, until)
+        # Filter before ranking: a note outranked by many others must still be found once the
+        # filter leaves those out
+        only: list[int] | None = None
+        pool = max(limit * 3, 20)
+        if folder or tag or start is not None or end is not None:
+            only = self.store.chunk_ids(folder, tag, start, end)
+            if not only:
+                return []
+            pool = max(limit * 5, 40)  # fewer notes, so more chunks of each (see the cap below)
         ranks: dict[int, float] = {}
         query = query.encode("utf-8", "replace").decode()  # a lone surrogate can't be embedded
 
@@ -77,33 +100,26 @@ class Searcher:
             ("chunks_cjk", _cjk_query(query)),
             ("chunks_fts", _fts_query(query, self.store.common_terms())),
         ):
-            for rank, (cid, _) in enumerate(self.store.fts_search(expr, pool, table) if expr else ()):
+            for rank, (cid, _) in enumerate(self.store.fts_search(expr, pool, table, only) if expr else ()):
                 ranks[cid] = ranks.get(cid, 0.0) + 1.0 / (RRF_K + rank)
 
         if (embedder := self.embedder) is not None:
             emb = embedder.embed([query])[0]
-            for rank, (cid, _) in enumerate(self.store.vec_search(emb, pool)):
+            for rank, (cid, _) in enumerate(self.store.vec_search(emb, pool, only)):
                 ranks[cid] = ranks.get(cid, 0.0) + 1.0 / (RRF_K + rank)
 
         rows = self.store.chunks_by_ids(list(ranks))
         hits: list[Hit] = []
         per_note: dict[str, int] = {}
-        prefix = folder.strip("/") + "/" if folder else None
-        tag = tag.lstrip("#").lower() if tag else None
         for cid in sorted(ranks, key=ranks.get, reverse=True):
             r = rows.get(cid)
             if r is None:
-                continue
-            tags = json.loads(r["tags"])
-            if prefix and not r["path"].startswith(prefix):
-                continue
-            if tag and tag not in (t.lower() for t in tags):
                 continue
             # At most 2 chunks per note so results stay varied
             if per_note.get(r["path"], 0) >= 2:
                 continue
             per_note[r["path"]] = per_note.get(r["path"], 0) + 1
-            hits.append(Hit(r["path"], r["title"], r["heading"], r["text"], ranks[cid], tags))
+            hits.append(Hit(r["path"], r["title"], r["heading"], r["text"], ranks[cid], json.loads(r["tags"])))
             if len(hits) >= limit:
                 break
         return hits

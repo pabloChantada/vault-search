@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import struct
 import threading
@@ -31,6 +32,31 @@ def _pack(vec: list[float]) -> bytes:
     return struct.pack(f"{len(vec)}f", *vec)
 
 
+def _note_filter(
+    folder: str | None, tag: str | None, since: float | None, until: float | None
+) -> tuple[str, list[str | float]]:
+    """A WHERE clause over `files f`, with its parameters, for the filters that are set.
+
+    `folder` includes its subfolders. `since` and `until` bound the last edit: [since, until).
+    """
+    where: list[str] = []
+    params: list[str | float] = []
+    if folder and (folder := folder.strip("/")):
+        literal = re.sub(r"([\\%_])", r"\\\1", folder)  # no wildcards in a folder's name
+        where.append(r"f.path LIKE ? ESCAPE '\'")
+        params.append(literal + "/%")
+    if tag and (tag := tag.lstrip("#")):
+        where.append("EXISTS (SELECT 1 FROM json_each(f.tags) WHERE py_lower(value) = ?)")
+        params.append(tag.lower())
+    if since is not None:
+        where.append("f.mtime >= ?")
+        params.append(since)
+    if until is not None:
+        where.append("f.mtime < ?")
+        params.append(until)
+    return " AND ".join(where) or "1", params
+
+
 @dataclass
 class NoteRecord:
     """Everything needed to (re)write one note's rows."""
@@ -55,6 +81,8 @@ class Store:
         self.db.enable_load_extension(True)
         sqlite_vec.load(self.db)
         self.db.enable_load_extension(False)
+        # SQLite's lower() only knows ASCII, and tags may have accents
+        self.db.create_function("py_lower", 1, str.lower, deterministic=True)
         self.db.execute("PRAGMA journal_mode=WAL")
         # With WAL, NORMAL only skips the fsync on each commit: a power cut can lose the last
         # transactions but never corrupts the file, and the index can always be rebuilt.
@@ -247,27 +275,46 @@ class Store:
             return True
 
     # ---------- search ----------
-    def fts_search(self, match_expr: str, k: int, table: str = "chunks_fts") -> list[tuple[int, float]]:
+    def chunk_ids(
+        self, folder: str | None = None, tag: str | None = None, since: float | None = None, until: float | None = None
+    ) -> list[int]:
+        """The chunks of the notes that pass every filter (see `_note_filter`)."""
+        where, params = _note_filter(folder, tag, since, until)
+        with self.lock:
+            # As one JSON array: reading thousands of rows one by one takes several times longer
+            row = self.db.execute(
+                f"SELECT json_group_array(id) FROM chunks WHERE path IN (SELECT f.path FROM files f WHERE {where})",
+                params,
+            ).fetchone()
+            return json.loads(row[0])
+
+    def fts_search(
+        self, match_expr: str, k: int, table: str = "chunks_fts", only: list[int] | None = None
+    ) -> list[tuple[int, float]]:
         """The k best chunks of `table` (chunks_fts or chunks_cjk) as (chunk id, BM25 score),
-        best (lowest) first."""
+        best (lowest) first. `only` limits the search to those chunk ids."""
+        # The + keeps SQLite from running the MATCH once per id
+        among = "" if only is None else "AND +rowid IN (SELECT value FROM json_each(?)) "
+        ids = [] if only is None else [json.dumps(only)]
         with self.lock:
             try:
                 rows = self.db.execute(
                     # bm25 weights: title 3, heading 2, body 1
                     f"SELECT rowid, bm25({table}, 3.0, 2.0, 1.0) AS s FROM {table} "
-                    f"WHERE {table} MATCH ? ORDER BY s LIMIT ?",
-                    (match_expr, k),
+                    f"WHERE {table} MATCH ? {among}ORDER BY s LIMIT ?",
+                    (match_expr, *ids, k),
                 ).fetchall()
             except sqlite3.OperationalError:
                 return []
             return [(r["rowid"], r["s"]) for r in rows]
 
-    def vec_search(self, emb: list[float], k: int) -> list[tuple[int, float]]:
-        """The k chunks nearest to `emb` as (chunk id, cosine distance), nearest first."""
+    def vec_search(self, emb: list[float], k: int, only: list[int] | None = None) -> list[tuple[int, float]]:
+        """The k chunks nearest to `emb` as (chunk id, cosine distance), nearest first.
+        `only` limits the search to those chunk ids."""
         with self.lock:
             if self._vectors is None:
                 self._vectors = self._load_vectors()
-            return self._vectors.search(emb, k)
+            return self._vectors.search(emb, k, only)
 
     def _load_vectors(self) -> VectorIndex:
         rows = self.db.execute("SELECT rowid, embedding FROM vec_chunks")
@@ -360,17 +407,20 @@ class Store:
             ).fetchall()
             return {r["id"]: r for r in rows}
 
-    def list_files(self, folder: str | None, limit: int) -> list[sqlite3.Row]:
+    def list_files(
+        self,
+        folder: str | None,
+        limit: int,
+        tag: str | None = None,
+        since: float | None = None,
+        until: float | None = None,
+    ) -> list[sqlite3.Row]:
+        """The notes that pass every filter (see `_note_filter`), the last edited first."""
+        where, params = _note_filter(folder, tag, since, until)
         with self.lock:
-            if folder:
-                prefix = folder.strip("/") + "/"
-                return self.db.execute(
-                    "SELECT path, title, tags, mtime FROM files WHERE path LIKE ? ESCAPE '\\' "
-                    "ORDER BY mtime DESC LIMIT ?",
-                    (prefix.replace("%", "\\%").replace("_", "\\_") + "%", limit),
-                ).fetchall()
             return self.db.execute(
-                "SELECT path, title, tags, mtime FROM files ORDER BY mtime DESC LIMIT ?", (limit,)
+                f"SELECT f.path, f.title, f.tags, f.mtime FROM files f WHERE {where} ORDER BY f.mtime DESC LIMIT ?",
+                (*params, limit),
             ).fetchall()
 
     def backlinks(self, title: str) -> list[str]:

@@ -11,6 +11,7 @@ except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP
 
 from ..core import Config, Engine
+from ..core.dates import date_range
 
 
 def build_server(cfg: Config) -> FastMCP:
@@ -34,7 +35,14 @@ def build_server(cfg: Config) -> FastMCP:
         return p
 
     @mcp.tool()
-    def search_vault(query: str, limit: int = 8, folder: str | None = None, tag: str | None = None) -> str:
+    def search_vault(
+        query: str,
+        limit: int = 8,
+        folder: str | None = None,
+        tag: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+    ) -> str:
         """Hybrid (semantic + keyword) search over the vault.
 
         Args:
@@ -42,9 +50,18 @@ def build_server(cfg: Config) -> FastMCP:
             limit: number of chunks to return (1-30).
             folder: optional, restrict to a folder (e.g. "Japanese" or "Journal/2026").
             tag: optional, restrict to notes with this tag (without #).
+            since: optional, only notes last edited on or after this date: "2026-11-17",
+                "2026-11", "2026", "today", "yesterday", "7d" (the last 7 days) or "2w".
+            until: optional, only notes last edited on or before this date (same formats). For
+                one day or month, give it as both since and until.
         """
         engine.wait_ready()
-        hits = engine.searcher.search(query, limit=max(1, min(limit, 30)), folder=folder, tag=tag)
+        try:
+            hits = engine.searcher.search(
+                query, limit=max(1, min(limit, 30)), folder=folder, tag=tag, since=since, until=until
+            )
+        except ValueError as e:  # a date it can't read
+            return json.dumps({"error": str(e)}, ensure_ascii=False)
         out = {"results": [h.as_dict() for h in hits]}
         if not engine.synced.is_set():
             out["notice"] = "The first indexing pass hasn't finished yet; some content may be missing."
@@ -63,11 +80,25 @@ def build_server(cfg: Config) -> FastMCP:
         return json.dumps(note, ensure_ascii=False)
 
     @mcp.tool()
-    def list_notes(folder: str | None = None, limit: int = 30) -> str:
+    def list_notes(
+        folder: str | None = None, limit: int = 30, since: str | None = None, until: str | None = None
+    ) -> str:
         """List notes by last modification time, newest first.
-        Handy for questions like 'what did I write this week?'."""
+        Handy for questions like 'what did I write this week?' (since="7d").
+
+        Args:
+            folder: optional, restrict to a folder.
+            limit: number of notes to return (1-200).
+            since: optional, only notes last edited on or after this date: "2026-11-17",
+                "2026-11", "2026", "today", "yesterday", "7d" (the last 7 days) or "2w".
+            until: optional, only notes last edited on or before this date (same formats).
+        """
         engine.wait_ready()
-        rows = engine.store.list_files(folder, max(1, min(limit, 200)))
+        try:
+            start, end = date_range(since, until)
+        except ValueError as e:
+            return json.dumps({"error": str(e)}, ensure_ascii=False)
+        rows = engine.store.list_files(folder, max(1, min(limit, 200)), since=start, until=end)
         return json.dumps(
             [
                 {

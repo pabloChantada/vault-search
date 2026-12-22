@@ -39,6 +39,14 @@ def test_benchmark_builds_an_index_and_times_every_phase(vault, tmp_path):
     assert res["total"]["p50_ms"] <= res["total"]["p95_ms"] <= res["total"]["max_ms"]
 
 
+def test_benchmark_can_filter_every_query(vault, tmp_path):
+    bench = _load_bench()
+    cfg = Config(vault=vault.resolve(), db_path=tmp_path / "bench.db", embedder="hash")
+    res = bench.benchmark(cfg, [("keyword", "recruiter")], repeat=1, limit=5, filters={"since": "2000", "tag": "none"})
+    assert res["filters"] == {"since": "2000", "tag": "none"}
+    assert res["hits"] == {"recruiter": 0}
+
+
 def test_benchmark_copies_an_existing_index_without_touching_it(vault, tmp_path):
     bench = _load_bench()
     src_cfg = Config(vault=vault.resolve(), db_path=tmp_path / "real.db", embedder="hash")
