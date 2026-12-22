@@ -4,6 +4,7 @@ COMMANDS = {
     "/recent": "recently edited notes",
     "/folder": "search one folder only (/folder off to clear)",
     "/tag": "search one tag only (/tag off to clear)",
+    "/date": "search by last edit (/date 2026-11, 7d, off)",
     "/map": "open the 3D map",
     "/reindex": "rescan the whole vault",
     "/quit": "exit",

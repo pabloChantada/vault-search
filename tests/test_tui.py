@@ -1,5 +1,7 @@
 """Drives the Textual app headlessly."""
 import asyncio
+import os
+from datetime import datetime
 
 import pytest
 
@@ -282,6 +284,71 @@ def test_tui_tab_cycles_through_the_suggested_words(cfg, vault):
             await pilot.pause(0.2)
             await pilot.press("tab")
             assert app.focused is not prompt
+            await pilot.press("ctrl+q")
+
+    asyncio.run(scenario())
+
+
+def _edited(path, *when):
+    ts = datetime(*when).timestamp()
+    os.utime(path, (ts, ts))
+
+
+def test_tui_date_command_narrows_searches_and_listings(cfg, vault):
+    _edited(vault / "Japanese" / "Kanji.md", 2026, 11, 17, 20)
+    _edited(vault / "Journal" / "2026-11-17.md", 2026, 11, 20)
+    _edited(vault / "Long.md", 2026, 12, 1)
+
+    async def scenario():
+        app = VaultSearchApp(cfg)
+        async with app.run_test(size=(140, 44)) as pilot:
+            await _ready(app, pilot)
+            results = app.query_one("#results", ResultList)
+            scope = app.query_one("#scope")
+
+            async def submit(text):
+                app.query_one("#prompt").value = text
+                app.query_one("#prompt").focus()
+                await pilot.press("enter")
+                await pilot.pause(0.6)
+                return [c.path for c in results.children]
+
+            # Nothing searched yet: the date alone lists its notes, the latest edit first
+            assert await submit("/date 2026-11") == ["Journal/2026-11-17.md", "Japanese/Kanji.md"]
+            assert scope.display and "edited in 2026-11" in str(scope.render())
+            assert await submit("/recent") == ["Journal/2026-11-17.md", "Japanese/Kanji.md"]
+            assert await submit("/recent 1") == ["Journal/2026-11-17.md"]
+
+            assert set(await submit("weather kanji")) == {"Journal/2026-11-17.md", "Japanese/Kanji.md"}
+            assert set(await submit("/date 2026-12")) == {"Long.md"}  # searches again
+
+            app.query_one("#prompt").value = "/date soon"
+            await pilot.press("enter")
+            await pilot.pause(0.3)
+            assert app.dates == ("2026-12", "2026-12")  # refused: the filter stays...
+            assert app.query_one("#prompt").value == "/date soon"  # ...and the text is there to correct
+
+            titles = [c.title for c in app.get_system_commands(app.screen)]
+            assert "Search by date" in titles and "Search everything" in titles
+            await submit("/date off")
+            assert app.dates is None and not scope.display
+            await submit("/date 7d")
+            app.clear_scope()
+            assert app.dates is None and not scope.display
+            await pilot.press("ctrl+q")
+
+    asyncio.run(scenario())
+
+
+def test_tui_recent_respects_the_whole_scope(cfg):
+    async def scenario():
+        app = VaultSearchApp(cfg)
+        async with app.run_test(size=(140, 44)) as pilot:
+            await _ready(app, pilot)
+            app.tag = "work"  # the scope line says "Only notes tagged #work"
+            app.run_command("/recent")
+            await pilot.pause(0.6)
+            assert [c.path for c in app.query_one("#results", ResultList).children] == ["Journal/2026-11-17.md"]
             await pilot.press("ctrl+q")
 
     asyncio.run(scenario())

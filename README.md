@@ -34,7 +34,7 @@ Every time you save a note in Obsidian, the status line flashes it being re-inde
 
 ![slash commands](docs/images/tui-commands.svg)
 
-`/recent` lists what you touched lately. `/folder Japanese` or `/tag journal` narrows every search until you turn it off:
+`/recent` lists what you touched lately. `/folder Japanese`, `/tag journal` or `/date 2026-11` narrows every search, and `/recent` too, until you turn it off (`/date off`). A date is about the note's last edit, whoever made it: a day (`2026-11-17`), a month, a year, `today`, `yesterday`, the last days or weeks (`7d`, `2w`), or a range (`2026-11-01 2026-11-15`).
 
 ![recently modified notes](docs/images/tui-recent.svg)
 
@@ -102,6 +102,7 @@ For quick lookups or scripts, the same engine is available as commands:
 vaultsearch index                      # update the index, with a progress bar and a summary
 vaultsearch search "kanji compounds"   # print the top results
 vaultsearch search "habits" --tag reading -n 5
+vaultsearch search "habits" --since 7d  # edited in the last 7 days; also --until, both inclusive
 vaultsearch status                     # index size and recently modified notes
 vaultsearch watch                      # keep the index fresh in the background
 vaultsearch map --open                 # map of the vault in its own window
@@ -137,9 +138,9 @@ Restart Claude Desktop and ask things like *"what did I write about kanji review
 
 | Tool                                          | What it's for                                       |
 | --------------------------------------------- | --------------------------------------------------- |
-| `search_vault(query, limit, folder?, tag?)` | hybrid search, optionally scoped to a folder or tag |
+| `search_vault(query, limit, folder?, tag?, since?, until?)` | hybrid search, optionally scoped to a folder, a tag or the dates of the last edit |
 | `read_note(path)`                           | the full note, plus the notes that link to it       |
-| `list_notes(folder?, limit)`                | most recently modified notes                        |
+| `list_notes(folder?, limit, since?, until?)` | most recently modified notes, optionally between two dates |
 | `index_status()`                            | how many notes and chunks are indexed               |
 
 While Claude Desktop is open, the server keeps watching your vault, just like the TUI does.
@@ -179,5 +180,4 @@ The technical details live in `docs/`:
 ## Ideas
 
 - Boost results that are linked to other strong results (`[[links]]` as a ranking signal)
-- Date filters for journal notes
 - A cross-encoder reranker over the top 20
