@@ -95,20 +95,31 @@ class Store:
         # in step with every write after that (see vectors.py)
         self._vectors: VectorIndex | None = None
         self._common: tuple[int, frozenset[str]] | None = None  # (chunk count, terms)
+        self._in_write = False  # inside _writing (guarded by the lock)
         self._surface: dict[str, str] = {}  # indexed term -> the word as written ("arbol" -> "árbol")
         self._init_schema(model_id)
 
     @contextmanager
     def _writing(self) -> Iterator[None]:
         """A write transaction. Writes update the in-memory vectors as they go, so if the
-        transaction rolls back, drop that copy and let the next search reload it."""
+        transaction rolls back, drop that copy and let the next search reload it.
+
+        Nested calls (`rename_file` calls `delete_file`) join the outer transaction: leaving
+        an inner `with self.db` would commit it halfway.
+        """
         with self.lock:
+            if self._in_write:
+                yield
+                return
+            self._in_write = True
             try:
                 with self.db:
                     yield
             except BaseException:
                 self._vectors = None
                 raise
+            finally:
+                self._in_write = False
 
     @staticmethod
     def existing_dim(db_path: Path, model_id: str) -> int | None:

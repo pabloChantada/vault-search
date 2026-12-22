@@ -101,6 +101,7 @@ def test_a_rolled_back_write_drops_the_memory_copy(vault, tmp_path):
         store.delete_file("Japanese/Kanji.md")
         raise RuntimeError("simulated failure mid-transaction")
 
+    assert store.stats()["notes"] == 2  # delete_file is a transaction too, but it must not commit this one
     assert store._vectors is None  # the deletion was rolled back in SQLite, not in memory
     _assert_in_step(engine)  # reloaded from sqlite-vec on the next search
     assert len(store._vectors) == store.stats()["chunks"]
