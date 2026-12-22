@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from dataclasses import dataclass
 
 from .dates import date_range
@@ -10,6 +11,12 @@ from .store import Store
 from .text import ends_in_cjk, fold, spell_out, split_query
 
 RRF_K = 60
+
+# The link boost (off by default). For scale: being first in one ranking is worth 1/60 = 0.0167,
+# and one position more or less near the top, about 0.0003.
+LINK_TOP_NOTES = 5  # links to and from this many of the best notes count
+LINK_BONUS = 0.001  # for each of them that a note is linked with...
+LINK_BONUS_MAX = 0.002  # ...up to this
 
 
 @dataclass
@@ -58,8 +65,9 @@ def _cjk_query(q: str) -> str:
 
 
 class Searcher:
-    def __init__(self, store: Store, embedder: Embedder | None):
+    def __init__(self, store: Store, embedder: Embedder | None, link_boost: bool = False):
         self.store = store
+        self.link_boost = link_boost
         # None while the model loads: searches are then keyword-only (see Engine.open)
         self.embedder = embedder
 
@@ -109,6 +117,8 @@ class Searcher:
                 ranks[cid] = ranks.get(cid, 0.0) + 1.0 / (RRF_K + rank)
 
         rows = self.store.chunks_by_ids(list(ranks))
+        if self.link_boost:
+            self._boost_linked(ranks, {cid: r["path"] for cid, r in rows.items()})
         hits: list[Hit] = []
         per_note: dict[str, int] = {}
         for cid in sorted(ranks, key=ranks.get, reverse=True):
@@ -123,3 +133,13 @@ class Searcher:
             if len(hits) >= limit:
                 break
         return hits
+
+    def _boost_linked(self, ranks: dict[int, float], paths: dict[int, str]) -> None:
+        """Add a small bonus to the candidates whose note is linked, either way, with the best
+        ones. It only reorders what the search found: a link alone never adds a result."""
+        best = dict.fromkeys(paths[cid] for cid in sorted(ranks, key=ranks.get, reverse=True) if cid in paths)
+        graph = self.store.link_graph()
+        links = Counter(n for path in list(best)[:LINK_TOP_NOTES] for n in graph.neighbours(path))
+        for cid, path in paths.items():
+            if path in links:
+                ranks[cid] += min(links[path] * LINK_BONUS, LINK_BONUS_MAX)

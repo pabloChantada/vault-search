@@ -21,6 +21,7 @@ class Config:
     embed_threads: int | None = None  # ONNX intra-op threads; None = onnxruntime default (physical cores)
     index_batch_chunks: int = 256  # new chunks gathered across notes before embedding + writing
     debounce_s: float = 2.0
+    link_boost: bool = False  # rank notes linked to the best results a bit higher (experimental, see search.py)
     ignore_dirs: tuple[str, ...] = field(default=DEFAULT_IGNORE)
 
     @classmethod
@@ -49,4 +50,5 @@ class Config:
             embed_batch_size=int(os.environ.get("VAULTSEARCH_EMBED_BATCH", "8")),
             embed_threads=int(t) if (t := os.environ.get("VAULTSEARCH_EMBED_THREADS")) else None,
             index_batch_chunks=int(os.environ.get("VAULTSEARCH_INDEX_BATCH", "256")),
+            link_boost=os.environ.get("VAULTSEARCH_LINK_BOOST", "").lower() in ("1", "true", "yes", "on"),
         )

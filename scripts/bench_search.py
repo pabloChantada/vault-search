@@ -152,7 +152,7 @@ def benchmark(
         store.warm()  # the engine does this at startup, so keep it out of the first query
         vectors_s = time.perf_counter() - t0
 
-        searcher = Searcher(store, embedder)
+        searcher = Searcher(store, embedder, cfg.link_boost)
         timer = PhaseTimer()
         _instrument(searcher, timer)
 

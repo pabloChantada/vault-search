@@ -53,6 +53,7 @@ REPO = Path(__file__).resolve().parents[1]
 # What can be compared. A ranking experiment adds its entry here before it becomes the default.
 VARIANTS: dict[str, Callable[[Store, Embedder], Searcher]] = {
     "hybrid": lambda store, embedder: Searcher(store, embedder),  # what vaultsearch does
+    "links": lambda store, embedder: Searcher(store, embedder, link_boost=True),  # VAULTSEARCH_LINK_BOOST=1
     "keyword": lambda store, embedder: Searcher(store, None),
 }
 
