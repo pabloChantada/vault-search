@@ -4,7 +4,7 @@ bench_search.py measures speed; this measures relevance. It needs queries labell
 a text file with each query on a line of its own and, indented below it, the notes that
 should come up (paths inside the vault):
 
-    # comments and blank lines are skipped
+    # comments (a # and a space) and blank lines are skipped
     how was I studying kanji
         Japanese/Review method.md
         Japanese/Kanji.md
@@ -80,7 +80,7 @@ def read_labels(path: Path) -> list[tuple[str, set[str]]]:
     query = None
     for n, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
         text = line.strip()
-        if not text or text.startswith("#"):
+        if not text or text == "#" or text.startswith("# "):
             continue
         if not line[0].isspace():
             query = text

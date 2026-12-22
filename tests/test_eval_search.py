@@ -62,6 +62,12 @@ def test_reading_the_labels(ev, tmp_path):
     ]
 
 
+def test_only_a_hash_and_a_space_make_a_comment(ev, tmp_path):
+    f = tmp_path / "labels.txt"
+    f.write_text("#\n# a comment\n#work meetings\n  #1 goal.md\n  # another comment\n", encoding="utf-8")
+    assert ev.read_labels(f) == [("#work meetings", {"#1 goal.md"})]
+
+
 @pytest.mark.parametrize(
     ("text", "problem"),
     [("a query\n", "a query"), ("  Note.md\n", "line 1"), ("", "no queries"), ("q\n  A.md\nq\n  B.md\n", "twice")],
