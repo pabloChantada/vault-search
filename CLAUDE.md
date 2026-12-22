@@ -29,4 +29,5 @@ Hybrid search over an Obsidian vault (the owner's "SecondBrain", stored in iClou
 - Tests use `embedder="hash"` (no network). Run them with `uv run pytest`.
 - Changed how the TUI looks? Regenerate the README's screenshots with `uv run python scripts/screenshots.py`.
 - The README is for people using the tool. Technical details go in `docs/architecture.md`, and measurements in `docs/performance.md` (update them when a change moves the numbers).
+- Work status and memory between sessions live in `docs/progress.md`: read it first, update it when a milestone closes. How agents split the work is in `docs/orchestration.md`.
 - The code and docs are in English. The project is also a portfolio piece, so keep code, tests and README quality high.
