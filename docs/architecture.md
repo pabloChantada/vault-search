@@ -38,11 +38,11 @@ flowchart LR
 ## Indexing
 
 - **Chunks.** Notes are split by heading and paragraph, up to ~1,200 characters per chunk. Each chunk keeps the heading it sits under.
-- **Incremental.** Every chunk is hashed, so editing one paragraph re-embeds only that paragraph. Renaming or moving a note re-embeds nothing: its chunks follow it through `ON UPDATE CASCADE`.
+- **Incremental.** Every chunk is hashed, so editing one paragraph re-embeds only that paragraph. Renaming or moving a note re-embeds nothing: its chunks follow it through `ON UPDATE CASCADE`. The note is parsed again to refresh its title, headings, keywords and creation date, and its chunks are matched under the old title, because text above the first heading is hashed with the title. The kept embeddings were computed with the old title until that text is edited.
 - **Batched full builds.** `sync_all` works in two steps:
   - `_prepare` parses and diffs each note.
   - `_flush` gathers new chunks across many notes, sorts them by length and embeds them in one call. Each ONNX batch is padded to its longest text, so sorting keeps the padding low. It then writes them with `Store.write_notes`, one transaction per batch.
-- **Watching.** watchdog events are debounced for 2 s. Cloud-synced folders (iCloud, OneDrive) don't always fire events, so the watcher also does a full rescan every 10 minutes. The rescan only compares modification times, so it costs almost nothing.
+- **Watching.** watchdog events are debounced for 2 s. Cloud-synced folders (iCloud, OneDrive) don't always fire events, so the watcher also does a full rescan every 10 minutes. The rescan only compares modification times, sizes and titles, so it costs almost nothing.
 - **Storage.** A single SQLite file holds the notes, the chunks, an FTS5 keyword index (`unicode61`, diacritics removed), a second one for Japanese (see [Search](#search)) and the sqlite-vec vectors (cosine). It lives outside the vault, in `~/.vaultsearch/`. A database inside an iCloud or OneDrive folder would get synced mid-write and eventually corrupted.
 - **Schema changes.** Changing the embedding model or bumping `SCHEMA_VERSION` rebuilds the index from scratch.
 

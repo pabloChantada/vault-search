@@ -8,7 +8,7 @@
 | Milestone | What | Status |
 |---|---|---|
 | B1 | Exact keyword search for Japanese, including 1-2 kanji words | Done, not merged; the owner has to try it |
-| B2 | Refresh title and `created` when a note is renamed without edits | Planned |
+| B2 | Refresh title and `created` when a note is renamed without edits | Done, not merged; the owner has to try it |
 | B3 | Date filters in the CLI, TUI and MCP server | Planned |
 | B4 | Relevance evaluation, then a ranking boost from `[[links]]` | Planned; needs labelled queries |
 | — | Cross-encoder reranker | Postponed: ~250 ms per search (estimate) against ~6 ms today |
@@ -20,6 +20,7 @@ One row per change, added when its milestone closes. "Tests" holds the real resu
 | Date | Milestone | Change | Before | After | Tests | What the owner should try | Commit |
 |---|---|---|---|---|---|---|---|
 | 2026-12-22 | B1 | Exact keyword search for Japanese (`chunks_cjk`, schema 3) | A Japanese word was found by keyword only at the start of a run of text | Words of 1, 2 or more characters match anywhere, alone or mixed with Spanish/English; result excerpts highlight them | 108 passed, 1 skipped (needs the real model); baseline 89 passed, 1 skipped. Not run: real model, real vault, Windows | Open the app (the first start rebuilds the whole index once, ~80 s or more), then search 雨, 漢字, 日本語の勉強 and a mixed query | `e987fdf` |
+| 2026-12-22 | B2 | Renames refresh the note's title, headings, keywords and `created` | They stayed as before the rename until the note was edited | Updated within seconds, with nothing re-embedded; if the file was locked, the next rescan finishes it | 118 passed, 1 skipped (needs the real model). Not run: real model, real vault, Windows, iCloud | With the app open, rename a note in Obsidian, wait ~3 s and search for the new title | `cd19342` |
 
 ## Decisions
 
@@ -31,7 +32,8 @@ One row per change, added when its milestone closes. "Tests" holds the real resu
 Found by reading the code at `625e83a`, not by running it:
 
 - Folder and tag filters run after the candidate pool is cut (`core/search.py`), so they can miss matches. B3 should filter before ranking.
-- Renaming a note without changing its content leaves its title and `created` stale (`core/indexer.py`).
+- Text above a note's first heading uses the title as its heading, so its chunk hash depends on the title. Anything that changes titles must match chunks under the old one, or they get re-embedded.
+- `Indexer.rel` resolves symlinks. Take titles from it, not from the original path, or a link and its target look like endless renames.
 - `backlinks` compares raw link text, so it misses links that include a folder.
 - `scripts/bench_search.py` measures speed only. Nothing measures relevance yet, so B4 starts there. About 40 labelled queries are needed, and they stay out of the repo.
 - SQLite's trigram tokenizer cannot match queries under 3 characters, so B1 uses a separate FTS5 table with one character per token.
