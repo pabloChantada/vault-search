@@ -42,7 +42,7 @@ class NoteRecord:
     title: str
     tags: list[str]
     links: list[str]
-    keep: dict[int, tuple[int, str]]  # chunk_id -> (ordinal, heading) for chunks we keep
+    keep: dict[int, tuple[int, str, str, str]]  # chunk_id -> (ordinal, heading, text, hash) of chunks we keep
     new: list[tuple[int, str, str, str, list[float]]]  # (ordinal, heading, text, hash, embedding)
     created: float = 0.0  # when the note was written (frontmatter, daily-note title or file birth time)
 
@@ -150,14 +150,16 @@ class Store:
             )
 
     # ---------- files ----------
-    def file_state(self) -> dict[str, tuple[float, int]]:
+    def file_state(self) -> dict[str, tuple[float, int, str]]:
+        """(mtime, size, title) of every note, by path."""
         with self.lock:
-            return {r["path"]: (r["mtime"], r["size"]) for r in self.db.execute("SELECT path, mtime, size FROM files")}
+            rows = self.db.execute("SELECT path, mtime, size, title FROM files")
+            return {r["path"]: (r["mtime"], r["size"], r["title"]) for r in rows}
 
-    def file_hash(self, path: str) -> str | None:
+    def hash_and_title(self, path: str) -> tuple[str, str] | None:
         with self.lock:
-            r = self.db.execute("SELECT hash FROM files WHERE path=?", (path,)).fetchone()
-            return r["hash"] if r else None
+            r = self.db.execute("SELECT hash, title FROM files WHERE path=?", (path,)).fetchone()
+            return (r["hash"], r["title"]) if r else None
 
     def touch_file(self, path: str, mtime: float, size: int) -> None:
         with self.lock, self.db:
@@ -185,13 +187,15 @@ class Store:
         for cid in old_ids:
             if cid not in keep:
                 self._delete_chunk(cid)
-        for cid, (ordinal, heading) in keep.items():
-            self.db.execute("UPDATE chunks SET ordinal=?, heading=? WHERE id=?", (ordinal, heading, cid))
-        # Refresh the title in FTS for kept chunks (the note may have been renamed)
-        for cid in keep:
-            r = self.db.execute("SELECT heading, text FROM chunks WHERE id=?", (cid,)).fetchone()
+        # The note may have been renamed: that changes the title in FTS, and the heading (and so
+        # the hash) of the text above the first heading
+        for cid, (ordinal, heading, text, chash) in keep.items():
+            self.db.execute(
+                "UPDATE chunks SET ordinal=?, heading=?, text=?, hash=? WHERE id=?",
+                (ordinal, heading, text, chash, cid),
+            )
             self._delete_keywords(cid)
-            self._add_keywords(cid, title, r["heading"], r["text"])
+            self._add_keywords(cid, title, heading, text)
         for ordinal, heading, text, chash, emb in rec.new:
             cur = self.db.execute(
                 "INSERT INTO chunks(path, ordinal, heading, text, hash) VALUES (?,?,?,?,?)",
@@ -229,7 +233,10 @@ class Store:
             self.db.execute("DELETE FROM files WHERE path=?", (path,))
 
     def rename_file(self, old: str, new: str) -> bool:
-        """Move a note without re-embedding anything. Returns False if it was not indexed."""
+        """Move a note without re-embedding anything. Returns False if it was not indexed.
+
+        Only the path changes here: indexing the note at its new path refreshes its title.
+        """
         with self._writing():
             if not self.db.execute("SELECT 1 FROM files WHERE path=?", (old,)).fetchone():
                 return False

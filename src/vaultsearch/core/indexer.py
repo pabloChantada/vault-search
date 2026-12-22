@@ -79,25 +79,33 @@ class Indexer:
             return "skipped"
 
         file_hash = hashlib.sha1(raw_bytes).hexdigest()
-        prev_hash = self.store.file_hash(rel)
-        if prev_hash == file_hash:
+        title = Path(rel).stem  # not abs_path's: a symlink and the note it points to share one row
+        prev_hash, prev_title = self.store.hash_and_title(rel) or (None, None)
+        renamed = prev_title is not None and prev_title != title
+        if prev_hash == file_hash and not renamed:
             self.store.touch_file(rel, st.st_mtime, st.st_size)
             return "unchanged"
 
         raw = raw_bytes.decode("utf-8", errors="replace")
-        note = parse_note(raw, title=abs_path.stem, max_chars=self.cfg.max_chunk_chars)
+        note = parse_note(raw, title=title, max_chars=self.cfg.max_chunk_chars)
         existing = self.store.existing_chunks(rel)
+        # Text above the first heading has the title as its heading, so a rename changes its hash.
+        # Look those chunks up as they were under the old title, to reuse their embeddings.
+        old_chunks = note.chunks
+        if renamed:
+            old_chunks = parse_note(raw, title=prev_title, max_chars=self.cfg.max_chunk_chars).chunks
 
-        keep: dict[int, tuple[int, str]] = {}
+        keep: dict[int, tuple[int, str, str, str]] = {}
         to_embed: list[Chunk] = []
         seen: set[str] = set()
-        for ch in note.chunks:
+        for ch, old in zip(note.chunks, old_chunks):
             h = ch.hash
             if h in seen:  # duplicated paragraph inside the same note
                 continue
             seen.add(h)
-            if h in existing:
-                keep[existing[h]] = (ch.ordinal, ch.heading)
+            cid = existing.get(old.hash)
+            if cid is not None and cid not in keep:
+                keep[cid] = (ch.ordinal, ch.heading, ch.text, h)
             else:
                 to_embed.append(ch)
 
@@ -130,14 +138,15 @@ class Indexer:
         if src_note and dest_note:
             if self.store.rename_file(self.rel(src), self.rel(dest)):
                 log.info("Renamed %s → %s", self.rel(src), self.rel(dest))
-            self.index_file(Path(dest))  # in case the content or title changed too
+            self.index_file(Path(dest))  # refreshes the title, and the content if it changed too
         elif src_note:
             self.remove_file(src)
         elif dest_note:
             self.index_file(Path(dest))
 
     def sync_all(self, on_progress: ProgressFn | None = None) -> dict[str, int]:
-        """Cheap full rescan: only opens files whose mtime or size changed.
+        """Cheap full rescan: only opens files whose mtime or size changed, or whose title is
+        out of date (they were renamed, but couldn't be read at that moment).
 
         Changed notes are not written one by one: their new chunks are gathered until there
         are cfg.index_batch_chunks of them, then embedded in one call and written in one
@@ -173,7 +182,7 @@ class Indexer:
                 report(rel, "skipped")
                 continue
             prev = known.get(rel)
-            if prev and abs(prev[0] - st.st_mtime) < 1e-6 and prev[1] == st.st_size:
+            if prev and abs(prev[0] - st.st_mtime) < 1e-6 and prev[1] == st.st_size and prev[2] == Path(rel).stem:
                 report(rel, "unchanged")
                 continue
             prepared = self._prepare(p)

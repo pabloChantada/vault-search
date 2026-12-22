@@ -20,3 +20,12 @@ def test_watcher_picks_up_new_and_deleted_notes(engine, vault):
 
     (vault / "Ideas.md").unlink()
     assert _wait(lambda: engine.store.stats()["notes"] == 2)
+
+
+def test_watcher_updates_the_title_of_a_renamed_note(engine, vault):
+    engine.start(watch=True, background=True)
+    assert engine.synced.wait(10)
+
+    (vault / "Japanese" / "Kanji.md").rename(vault / "Japanese" / "Radicals.md")
+    assert _wait(lambda: any(n["title"] == "Radicals" for n in engine.store.notes()))
+    assert {n["path"] for n in engine.store.notes()} == {"Japanese/Radicals.md", "Journal/2026-11-17.md"}
