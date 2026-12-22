@@ -128,7 +128,8 @@ class Indexer:
         for p in batch:
             log.info("Indexed %s (%d new chunks, %d reused)", p.record.path, len(p.record.new), len(p.record.keep))
         for rel in outdated:  # another process wrote the same note in the meantime
-            self.index_file(self.cfg.vault / rel)
+            path = self.cfg.vault / rel
+            self.index_file(path) if path.exists() else self.remove_file(path)
 
     def remove_file(self, abs_path: Path | str) -> None:
         rel = self.rel(abs_path)

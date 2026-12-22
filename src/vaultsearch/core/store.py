@@ -226,7 +226,7 @@ class Store:
         """Write several notes in a single transaction (one commit instead of one per note).
 
         Returns the notes to index again: another process deleted some of the chunks they were
-        going to keep after the record was made. They are stored as out of date.
+        going to keep, or moved them to a renamed note, after the record was made. They are stored as out of date.
         """
         with self._writing():
             return [rec.path for rec in records if not self._write_note(rec)]
@@ -249,8 +249,8 @@ class Store:
         complete = True
         for cid, (ordinal, heading, text, chash) in keep.items():
             updated = self.db.execute(
-                "UPDATE chunks SET ordinal=?, heading=?, text=?, hash=? WHERE id=?",
-                (ordinal, heading, text, chash, cid),
+                "UPDATE chunks SET ordinal=?, heading=?, text=?, hash=? WHERE id=? AND path=?",
+                (ordinal, heading, text, chash, cid, path),
             )
             if not updated.rowcount:
                 complete = False

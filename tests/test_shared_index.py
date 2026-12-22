@@ -207,3 +207,24 @@ def test_both_indexing_the_same_vault_at_once(pair, vault):
         assert engine.store.stats()["notes"] == 42
         assert set(nearest(engine, "común", k=200)) >= {f"many/n{i}.md" for i in range(40)}
         assert_in_step(engine)
+
+
+def test_a_kept_chunk_that_moved_to_a_renamed_note_stays_there(pair, vault):
+    """This one reads a note, the other indexes its rename, and only then this one writes."""
+    here, there = pair
+    old = write(vault, "Old.md", "# A\nuno alfa")
+    here.indexer.index_file(old)
+    old.write_text("# A\nuno alfa\n\n# B\ndos beta\n", encoding="utf-8")
+    prepared = here.indexer._prepare(old)
+    new = old.rename(vault / "New.md")
+    there.indexer.move_file(old, new)
+    here.indexer._flush([prepared])
+
+    for engine in pair:
+        rows = engine.store.db.execute(
+            "SELECT c.path, c.text, k.title FROM chunks c JOIN chunks_fts k ON k.rowid = c.id "
+            "WHERE c.text IN ('uno alfa', 'dos beta')"
+        )
+        assert sorted(tuple(r) for r in rows) == [("New.md", "dos beta", "New"), ("New.md", "uno alfa", "New")]
+        assert "Old.md" not in engine.store.file_state()  # the file is gone
+        assert_in_step(engine)
